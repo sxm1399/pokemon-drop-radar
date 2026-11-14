@@ -138,6 +138,11 @@
   .box ul{padding-left:18px;margin:6px 0}
   code{font-family:var(--mono);background:var(--surface2);padding:1px 6px;font-size:12px}
   .hidden{display:none}
+  .near{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+  .near .go{margin-top:8px}
+  .near .btns{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .near .btns .go{margin-top:0}
+  #zipForm .go{padding:10px 16px}
   /* charts */
   .chart{margin-top:12px;border:1px solid var(--line);background:rgba(255,255,255,.015)}
   .chart svg{display:block;width:100%;height:auto}
@@ -181,6 +186,7 @@
     <button class="tab on" data-view="products">Products</button>
     <button class="tab" data-view="cw">Store drops</button>
     <button class="tab" data-view="prices">MSRP vs Market</button>
+    <button class="tab" data-view="near">Near me</button>
     <button class="tab" data-view="drops">Drop feed</button>
     <button class="tab" data-view="windows">Restock windows</button>
     <button class="tab" data-view="sources">Sources & data</button>
@@ -211,6 +217,19 @@
     <div class="box"><p>MSRP is the retail price. Market is what people pay on resale sites like TCGplayer. If you can buy at MSRP (or a drawing price below market), that's a good deal. Prices change daily.</p></div>
     <div class="box overview" id="priceOverview"></div>
     <div id="priceList"></div>
+  </section>
+
+  <!-- NEAR ME -->
+  <section id="v-near" class="hidden">
+    <div class="box">
+      <h3>Your ZIP code</h3>
+      <form id="zipForm" class="controls" autocomplete="on">
+        <input id="zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="e.g. 92101" aria-label="ZIP code">
+        <button class="go" type="submit" style="margin:0;flex:none">Save ZIP</button>
+      </form>
+      <p id="zipMsg">Saved on this phone only. Nobody else sees it.</p>
+    </div>
+    <div id="nearList"></div>
   </section>
 
   <!-- DROPS -->
@@ -694,6 +713,53 @@ $("#windows").innerHTML = DATA.windows.map(w => `<tr><td><b>${esc(w.retailer)}</
 
 $("#srcList").innerHTML = DATA.sources.map(([t,u]) => `<li><a href="${u}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("");
 
+
+// ---- Near me (ZIP) ----
+const NEAR_STORES = [
+  {name:"Walmart",        tip:"Online drops Wed ~6 PM PT; drawings Wed/Thu 2–3 PM PT. Cards near the registers or electronics.", site:"https://www.walmart.com/search?q=pokemon+cards"},
+  {name:"Target",         tip:"Online drops mostly Fri ~12–3 AM PT. In-store resets often Sun/Mon mornings.", site:"https://www.target.com/s?searchTerm=pokemon+cards"},
+  {name:"Costco",         tip:"Bundles show up in the front seasonal and toy aisles. Search item # in the Costco app.", site:"https://www.costco.com/s?keyword=pokemon"},
+  {name:"Sam's Club",     tip:"Pokémon waves usually land Tuesday mornings. Plus members get 1 hour early.", site:"https://www.samsclub.com/s/pokemon%20cards"},
+  {name:"GameStop",       tip:"Spend $15+ on Pokémon TCG to get the Delta Reign Groudon promo while supplies last.", site:"https://www.gamestop.com/search/?q=pokemon+cards"},
+  {name:"Best Buy",       tip:"Release-day stock and the Giratina promo with $15+ Pokémon TCG.", site:"https://www.bestbuy.com/site/searchpage.jsp?st=pokemon+cards"},
+  {name:"Dollar General", tip:"30th Celebration ex Boxes ($25) arriving in waves through December. Check the toy aisle.", site:"https://www.dollargeneral.com/"},
+  {name:"Five Below",     tip:"Small amounts on truck days; go early on weekday mornings.", site:"https://www.fivebelow.com/"},
+  {name:"Barnes & Noble", tip:"Often overlooked; check the games/hobby section.", site:"https://www.barnesandnoble.com/s/pokemon%20cards"}
+];
+function mapLink(store, zip){ return "https://www.google.com/maps/search/" + encodeURIComponent(store + " near " + zip); }
+let ZIP = ""; try { ZIP = localStorage.getItem("zip") || ""; } catch(e) {}
+function renderNear(){
+  const zip = ZIP;
+  $("#zip").value = zip;
+  if (!/^\d{5}$/.test(zip)) {
+    $("#nearList").innerHTML = `<div class="empty">Enter your 5-digit ZIP code to see stores near you.</div>`;
+    return;
+  }
+  $("#zipMsg").textContent = `Showing stores near ${zip}. Saved on this phone only.`;
+  $("#nearList").innerHTML = `
+    <div class="card near" style="--set:var(--accent)">
+      <div><span class="ret">Live finds</span><div class="name">Who's seen Pokémon cards near ${zip}?</div></div>
+      <div class="note">Collectors post photos of in-store finds. Check here before you drive.</div>
+      <a class="go" href="https://restockd.app/pokemon-in-store" target="_blank" rel="noopener">Restockd in-store finds ↗</a>
+    </div>` + NEAR_STORES.map(st => `
+    <div class="card near">
+      <div><span class="ret">Near ${zip}</span><div class="name">${esc(st.name)}</div></div>
+      <div class="note">${esc(st.tip)}</div>
+      <div class="btns">
+        <a class="go" href="${mapLink(st.name, zip)}" target="_blank" rel="noopener">Stores on map ↗</a>
+        <a class="go alt" href="${st.site}" target="_blank" rel="noopener">Pokémon on site ↗</a>
+      </div>
+    </div>`).join("");
+}
+$("#zipForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const z = $("#zip").value.trim();
+  if (!/^\d{5}$/.test(z)) { $("#zipMsg").textContent = "Please enter a 5-digit ZIP code, like 92101."; return; }
+  ZIP = z; try { localStorage.setItem("zip", z); } catch(e) {}
+  renderNear();
+});
+renderNear();
+
 // set chips (remembered in this browser if possible)
 function renderAll(){ renderSets(); renderStats(); render(); renderCw(); renderPrices(); renderDrops(); }
 $("#sets").addEventListener("click", ev => {
@@ -708,7 +774,7 @@ renderAll();
 // tabs
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === b));
-  ["products","cw","prices","drops","windows","sources"].forEach(v => $("#v-"+v).classList.toggle("hidden", v !== b.dataset.view));
+  ["products","cw","prices","near","drops","windows","sources"].forEach(v => $("#v-"+v).classList.toggle("hidden", v !== b.dataset.view));
 }));
 </script>
 </body>
