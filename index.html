@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pokémon TCG Drop Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Drop Radar — technical "evidence console": near-black canvas, hairline grid, mono micro-labels, corner-tick panels, one orange signal color. Single dark theme by choice. */
+  :root{
+    --bg:#07080a; --surface:#0d0f12; --surface2:#14171c; --line:rgba(255,255,255,.09); --line2:rgba(255,255,255,.18);
+    --ink:#eceef1; --muted:#8a919c; --accent:#ff6a1a; --sun:#ffb380;
+    --in:#4ade80; --restock:#60a5fa; --sold:#f87171; --draw:#c4b5fd; --up:#fbbf24;
+    --display:"Geist", "Inter Tight", system-ui, sans-serif; --mono:"Geist Mono", "JetBrains Mono", ui-monospace, monospace; --body:var(--display);
+    --text:var(--ink); --panel:var(--surface); --panel2:var(--surface2); --accent2:var(--sun);
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5;background:
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0/40px 40px,
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0/40px 40px,
+    radial-gradient(600px 380px at 85% -5%, rgba(255,106,26,.16), transparent 70%),
+    var(--bg);background-attachment:fixed}
+  a{color:var(--accent);text-decoration:none;font-family:var(--mono);font-size:12.5px}
+  :focus-visible{outline:1px solid var(--accent);outline-offset:3px}
+  @keyframes blink{50%{opacity:.25}}
+  @keyframes scan{to{transform:translateX(-50%)}}
+
+  /* header */
+  header{padding:22px 16px 0}
+  .hwrap{max-width:980px;margin:0 auto;display:flex;align-items:flex-start;gap:14px;flex-direction:column}
+  .radar{width:34px;height:34px;border:1px solid var(--line2);position:relative;background:
+     linear-gradient(var(--accent),var(--accent)) center/1px 100% no-repeat, linear-gradient(var(--accent),var(--accent)) center/100% 1px no-repeat}
+  .radar::after{content:"";position:absolute;inset:10px;border:1px solid var(--accent);border-radius:50%;animation:blink 1.8s steps(2) infinite}
+  h1{font-family:var(--display);font-weight:500;font-size:34px;line-height:1.02;letter-spacing:-.03em;margin:0;text-wrap:balance}
+  h1 span{color:var(--muted)}
+  .sub{font-family:var(--mono);color:var(--muted);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;margin-top:10px}
+  .live{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);padding:4px 10px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);margin-top:10px}
+  .live i{width:6px;height:6px;background:var(--in);box-shadow:0 0 8px var(--in);animation:blink 1.2s steps(2) infinite}
+
+  /* ticker = log line */
+  .ticker{max-width:980px;margin:16px auto 0;overflow:hidden;border-block:1px solid var(--line2);background:rgba(13,15,18,.85)}
+  .ticker-track{display:flex;width:max-content;animation:scan 55s linear infinite}
+  .ticker span{white-space:nowrap;padding:8px 22px;font-family:var(--mono);font-size:11.5px;color:var(--muted);border-right:1px solid var(--line)}
+  .ticker span b{color:var(--accent);font-weight:500;margin-right:8px;text-transform:uppercase}
+
+  main{max-width:980px;margin:0 auto;padding:18px 16px 56px;display:flex;flex-direction:column;gap:14px}
+
+  /* section label helper on sets */
+  .sets{display:flex;flex-wrap:wrap;gap:6px}
+  .sets .lbl{width:100%;font-family:var(--mono);font-size:10.5px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+  .chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:var(--surface);color:var(--muted);padding:7px 11px;border-radius:2px;font-family:var(--mono);font-size:12px;letter-spacing:.03em;cursor:pointer}
+  .chip::before{content:"";width:8px;height:8px;border:1px solid var(--c);background:transparent}
+  .chip.on{color:var(--ink);border-color:var(--c);background:color-mix(in srgb, var(--c) 10%, var(--surface))}
+  .chip.on::before{background:var(--c)}
+  .chip.all{--c:#eceef1}
+  .mk{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 10px 4px 0}
+  .mk::before{content:"";width:7px;height:7px;background:var(--c)}
+  .mk{background:none!important}
+
+  /* stats grid cells */
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line2);background:var(--surface)}
+  .stat{padding:12px 12px 10px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);position:relative}
+  .stat:nth-child(3n){border-right:0}
+  .stat:nth-child(n+4){border-bottom:0}
+  .stat b{font-family:var(--display);font-weight:400;font-size:30px;line-height:1;display:block;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .stat small{font-family:var(--mono);color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+  .stat:nth-child(2) b{color:var(--accent)} .stat:nth-child(3) b{color:var(--in)}
+
+  /* tabs */
+  .tabs{position:sticky;top:0;z-index:5;display:flex;gap:0;overflow-x:auto;margin:0 -16px;padding:0 16px;background:rgba(7,8,10,.9);backdrop-filter:blur(10px);border-block:1px solid var(--line2);scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:12px 14px;cursor:pointer;font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+  .tab.on{color:var(--ink);border-bottom-color:var(--accent)}
+
+  .controls{display:flex;gap:6px;flex-wrap:wrap}
+  input,select{background:var(--surface);border:1px solid var(--line2);color:var(--ink);padding:10px 12px;border-radius:2px;font-family:var(--mono);font-size:13px}
+  input::placeholder{color:var(--muted)}
+  input{flex:1;min-width:160px}
+  .legend{display:flex;flex-wrap:wrap;gap:6px}
+
+  /* panels with corner ticks */
+  .card,.ev,.pr{position:relative;background:var(--surface);border:1px solid var(--line2);padding:16px 16px 14px;margin-bottom:10px;
+    background-image:linear-gradient(var(--set,transparent),var(--set,transparent));background-size:100% 2px;background-repeat:no-repeat}
+  .card::before,.ev::before,.pr::before,.card::after,.ev::after,.pr::after{content:"";position:absolute;width:9px;height:9px;border-color:var(--ink);border-style:solid;opacity:.55}
+  .card::before,.ev::before,.pr::before{left:-1px;bottom:-1px;border-width:0 0 1px 1px}
+  .card::after,.ev::after,.pr::after{right:-1px;bottom:-1px;border-width:0 1px 1px 0}
+  .card{display:grid;grid-template-columns:1fr auto;gap:4px 14px}
+  .card .name,.ev-title{font-family:var(--display);font-weight:500;font-size:18px;line-height:1.25;letter-spacing:-.015em;text-wrap:balance;margin-top:2px}
+  .card .meta{color:var(--muted);font-family:var(--mono);font-size:11.5px;grid-column:1/2;margin-top:4px}
+  .card .note,.ev .note,.pr .note{color:var(--muted);font-size:13.5px;grid-column:1/-1;margin-top:6px;border-top:1px dashed var(--line);padding-top:8px}
+  .price{font-family:var(--mono);font-size:17px;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px 2px 6px;margin-right:8px;border:1px solid currentColor;border-radius:2px;background:transparent!important}
+  .pill::before{content:"";width:6px;height:6px;background:currentColor}
+  .s-in{color:var(--in)} .s-in::before{box-shadow:0 0 8px var(--in);animation:blink 1.2s steps(2) infinite}
+  .s-restocked{color:var(--restock)} .s-soldout{color:var(--sold)} .s-drawing{color:var(--draw)} .s-upcoming{color:var(--up)} .s-none{color:var(--muted)}
+  .ret{font-family:var(--mono);font-size:10.5px;color:var(--accent);letter-spacing:.12em;text-transform:uppercase}
+  .empty{color:var(--muted);text-align:center;padding:30px;font-family:var(--mono);font-size:12px}
+
+  /* actions */
+  .go{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:11px 14px;background:var(--accent);color:#0a0a0a;font-family:var(--mono);font-size:12.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;border-radius:2px;position:relative;z-index:1}
+  .go:hover{filter:brightness(1.08)}
+  .go.alt{background:transparent;color:var(--ink);border:1px solid var(--line2)}
+
+  /* store drop panels */
+  .ev-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .ev-when{color:var(--muted);font-family:var(--mono);font-size:11.5px;margin-top:4px}
+  .ev ul{list-style:none;padding:0;margin:12px 0 0;border-top:1px solid var(--line)}
+  .ev li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .ev li span:last-child{font-family:var(--mono);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+  /* price panels */
+  .pr-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .mult{font-family:var(--display);font-weight:400;font-size:30px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .pr-row{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:12px;margin-top:8px;color:var(--muted);flex-wrap:wrap}
+  .pr-row b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+  .bar{height:6px;background:var(--surface2);margin-top:12px;position:relative;
+    background-image:repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), var(--line2) calc(10% - 1px) 10%)}
+  .bar i{display:block;height:100%}
+  .pr a{position:relative;z-index:1}
+
+  /* timeline as log */
+  .tl{border-left:1px solid var(--line2);margin-left:4px;padding-left:16px}
+  .tl-item{position:relative;margin-bottom:10px;padding:8px 0 10px;border-bottom:1px dashed var(--line);font-size:14px}
+  .tl-item:before{content:"";position:absolute;left:-20px;top:14px;width:7px;height:7px;background:var(--accent)}
+  .tl-item .when{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.04em}
+
+  /* tables + boxes */
+  .tablewrap{overflow-x:auto;border:1px solid var(--line2)}
+  table{width:100%;border-collapse:collapse;background:var(--surface)}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
+  th{color:var(--muted);font-family:var(--mono);font-weight:400;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+  .box{background:var(--surface);border:1px solid var(--line2);padding:14px 16px;margin-bottom:10px;position:relative;z-index:1}
+  .box h3{margin:0 0 8px;font-family:var(--mono);font-weight:500;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+  .box p,.box li{color:var(--muted);font-size:14px;margin:4px 0}
+  .box ul{padding-left:18px;margin:6px 0}
+  code{font-family:var(--mono);background:var(--surface2);padding:1px 6px;font-size:12px}
+  .hidden{display:none}
+  /* charts */
+  .chart{margin-top:12px;border:1px solid var(--line);background:rgba(255,255,255,.015)}
+  .chart svg{display:block;width:100%;height:auto}
+  .chart text{font-family:var(--mono);font-size:9.5px;fill:var(--muted)}
+  .chart .lbl-msrp{fill:var(--ink)}
+  .chart-key{display:flex;gap:14px;flex-wrap:wrap;font-family:var(--mono);font-size:10.5px;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;margin-top:8px}
+  .chart-key i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px;background:currentColor}
+  .chart-key i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)}
+  .overview h3{margin-bottom:2px}
+  .chart svg{touch-action:pan-y;cursor:crosshair}
+  .chart svg:focus-visible{outline:1px solid var(--accent)}
+  .tip-x{stroke:rgba(255,255,255,.35);stroke-dasharray:2 3}
+  .tip-dot{stroke:#07080a;stroke-width:2}
+  .tip-box{fill:#07080a;stroke:rgba(255,255,255,.25)}
+  .chart .tip-t1{fill:var(--ink);font-size:10.5px;font-weight:500}
+  .chart .tip-t2{font-size:9.5px}
+  .chart .tip *{pointer-events:none}
+  .overview .chart-key span{color:var(--ink)}
+
+  @media (min-width:700px){ .stats{grid-template-columns:repeat(6,minmax(0,1fr))} .stat{border-bottom:0!important;border-right:1px solid var(--line)!important} .stat:last-child{border-right:0!important} h1{font-size:46px} .hwrap{flex-direction:row;align-items:center} }
+  @media (prefers-reduced-motion: reduce){ .ticker-track,.live i,.radar::after,.s-in::before{animation:none} }
+</style>
+</head>
+<body>
+<header>
+  <div class="hwrap">
+    <div class="radar" aria-hidden="true"></div>
+    <div>
+      <h1>Pokémon Drop Radar<br><span>Every drawing, drop &amp; restock.</span></h1>
+      <div class="sub">10 stores · 3 sets · times in PT</div>
+      <div class="live"><i></i><span id="updated"></span></div>
+    </div>
+  </div>
+  <div class="ticker" aria-label="Latest drops"><div class="ticker-track" id="ticker"></div></div>
+</header>
+<main>
+  <div class="sets" id="sets"></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-view="products">Products</button>
+    <button class="tab" data-view="cw">Store drops</button>
+    <button class="tab" data-view="prices">MSRP vs Market</button>
+    <button class="tab" data-view="drops">Drop feed</button>
+    <button class="tab" data-view="windows">Restock windows</button>
+    <button class="tab" data-view="sources">Sources & data</button>
+  </div>
+
+  <!-- PRODUCTS -->
+  <section id="v-products">
+    <div class="legend" id="legend"></div>
+    <div class="controls">
+      <input id="q" placeholder="Search product…">
+      <select id="fRetailer"></select>
+      <select id="fStatus"></select>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <!-- COSTCO & WALMART -->
+  <section id="v-cw" class="hidden">
+    <div class="controls">
+      <select id="fCw"></select>
+    </div>
+    <div id="cwList"></div>
+    <div class="box" id="howto"></div>
+  </section>
+
+  <!-- PRICES -->
+  <section id="v-prices" class="hidden">
+    <div class="box"><p>MSRP is the retail price. Market is what people pay on resale sites like TCGplayer. If you can buy at MSRP (or a drawing price below market), that's a good deal. Prices change daily.</p></div>
+    <div class="box overview" id="priceOverview"></div>
+    <div id="priceList"></div>
+  </section>
+
+  <!-- DROPS -->
+  <section id="v-drops" class="hidden">
+    <div class="tl" id="timeline"></div>
+  </section>
+
+  <!-- WINDOWS -->
+  <section id="v-windows" class="hidden">
+    <div class="tablewrap"><table>
+      <thead><tr><th>Retailer</th><th>Usual window (Pacific)</th><th>Notes</th></tr></thead>
+      <tbody id="windows"></tbody>
+    </table></div>
+  </section>
+
+  <!-- SOURCES -->
+  <section id="v-sources" class="hidden">
+    <div class="box">
+      <h3>Where this data comes from</h3>
+      <ul id="srcList"></ul>
+    </div>
+    <div class="box">
+      <h3>Overall market snapshot (NowInStock)</h3>
+      <p>About <b>7</b> listings in stock, about <b>165</b> out of stock and 2 on preorder, out of roughly 174 tracked. Most in-stock items are accessories. Its change log looked stale, so treat this as rough.</p>
+    </div>
+    <div class="box">
+      <h3>Building on this</h3>
+      <p>All data lives in the <code>DATA</code> object at the top of the script. To make it live, have a small backend (Node or Python) write the same shape to a JSON file and swap the object for a <code>fetch()</code> of it.</p>
+      <p>Status values: <code>in</code>, <code>restocked</code>, <code>soldout</code>, <code>drawing</code>, <code>upcoming</code>, <code>none</code>.</p>
+      <p>No site publishes exact unit counts per store, so this tracks status, not quantity.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ===================== DATA (edit or replace with fetch) ===================== */
+const DATA = {
+  updated: "Fri Nov 13, 2026 · 5:15 PM PT (snapshot, not live)",
+  products: [
+    {name:"30th Celebration ETB + Booster Bundle 2-Pack", set:"30th Celebration", retailer:"Costco", url:"https://www.costco.com/.product.2007497.html", price:125.99, status:"soldout", date:"2026-11-13", note:"Item 2007497 (confirmed from a buyer's order screenshot). Online queue today, 30 packs total, limit 1 per membership. Sold out per @PokemonDealsTCG."},
+    {name:"Ascended Heroes 5 Mini Tins + 5 Promo Cards", set:"Mega Evolution", retailer:"Costco", price:null, status:"restocked", date:"2026-11-13", note:"Costco online queue ~2 PM PT Nov 13. Membership required."},
+    {name:"30th Celebration Ultra-Premium Collection (Day / Night)", set:"30th Celebration", retailer:"Macy's", price:299.99, status:"restocked", date:"2026-11-13", note:"Night shown at $299.99 with offer applied (up to $50 off at checkout). Going in and out of stock."},
+    {name:"30th Celebration Ditto Premium Collection", set:"30th Celebration", retailer:"Macy's", price:null, status:"restocked", date:"2026-11-13", note:"Going in and out of stock at Macy's; coupon at checkout."},
+    {name:"Delta Reign Elite Trainer Box", set:"Mega Evolution", retailer:"Macy's", price:null, status:"restocked", date:"2026-11-13", note:"Listed at Macy's this morning."},
+    {name:"30th Celebration Elite Trainer Box", set:"30th Celebration", retailer:"Amazon", price:59.99, status:"restocked", date:"2026-11-13", note:"Amazon Business price, ships & sold by Amazon (morning of Nov 13). Needs an Amazon Business account."},
+    {name:"Unova Heavy Hitters Premium Collection", set:"Other", retailer:"Target", price:79.99, status:"restocked", date:"2026-11-13", note:"Part of Target's overnight Friday release."},
+    {name:"30th Celebration Binder Collection", set:"30th Celebration", retailer:"Target", price:39.99, status:"restocked", date:"2026-11-13", note:"Target overnight release."},
+    {name:"Mega Forces Tin", set:"Mega Evolution", retailer:"Target", price:24.99, status:"restocked", date:"2026-11-13", note:"Target overnight release."},
+    {name:"Darkrai ex / Zeraora ex / Dragonite ex Tins", set:"Other", retailer:"Target", price:null, status:"restocked", date:"2026-11-13", note:"Listed for Target's 11/13 release. Target was 'slowing down' by morning."},
+    {name:"30th Celebration Tin", set:"30th Celebration", retailer:"Various", price:39.99, status:"restocked", date:"2026-11-13", note:"Retailer not listed on Restockd."},
+    {name:"Chaos Rising Elite Trainer Box", set:"Mega Evolution", retailer:"Various", price:59.99, status:"restocked", date:"2026-11-13", note:"Retailer not listed on Restockd."},
+    {name:"Destined Rivals Elite Trainer Box", set:"Scarlet & Violet", retailer:"Various", price:117.87, status:"restocked", date:"2026-11-13", note:"Price shown is above MSRP; likely a marketplace listing."},
+    {name:"30th Celebration Battle Deck", set:"30th Celebration", retailer:"Various", price:31.88, status:"restocked", date:"2026-11-13", note:""},
+    {name:"30th Celebration Ultra-Premium Collection", set:"30th Celebration", retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", price:224.97, status:"drawing", date:"2026-11-12", note:"Drawing closed Nov 12, 2 PM PT. Results usually go out the next day: check your Walmart order history."},
+    {name:"30th Celebration Ultra-Premium Collection", set:"30th Celebration", retailer:"Various", price:179.99, status:"restocked", date:"2026-11-12", note:"Restock logged by Restockd."},
+    {name:"30th Celebration Figure Collection", set:"30th Celebration", retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", price:39.97, status:"drawing", date:"2026-11-12", note:"Part of the Nov 12 Walmart drawing."},
+    {name:"30th Celebration Poster Collection", set:"30th Celebration", retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", price:19.97, status:"drawing", date:"2026-11-12", note:"Part of the Nov 12 Walmart drawing."},
+    {name:"30th Celebration Knock Out 4-Count Bundle", set:"30th Celebration", retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", price:47.92, status:"drawing", date:"2026-11-12", note:"Part of the Nov 12 Walmart drawing."},
+    {name:"Cynthia's Garchomp ex Premium Collection", set:"Other", retailer:"Walmart", price:49.97, status:"in", date:"2026-11-13", note:"Checking out online at Walmart.com this afternoon (sold & shipped by Walmart). 6 booster packs + promos; pack sets may vary. Also in some stores."},
+    {name:"Prismatic Evolutions Elite Trainer Box", set:"Scarlet & Violet", retailer:"Various", price:null, status:"restocked", date:"2026-11-12", note:""},
+    {name:"30th Celebration Elite Trainer Box", set:"30th Celebration", retailer:"Amazon", price:null, status:"drawing", date:"2026-11-07", note:"Invite requests reopened Nov 7."},
+    {name:"30th Celebration Day & Night UPC 2-Pack", set:"30th Celebration", retailer:"Costco", url:"https://www.costco.com/.product.2007501.html", price:288.99, status:"upcoming", date:"", note:"Online only, SKU 2007501. Reportedly 100K+ units on order; expected later in November, date not confirmed."},
+    {name:"30th Celebration UPC (single, in-warehouse)", set:"30th Celebration", retailer:"Costco", url:"https://www.costco.com/.product.2007500.html", price:139.99, status:"upcoming", date:"", note:"SKU 2007500. In-store deliveries reportedly mid-December into January."},
+    {name:"Delta Reign Elite Trainer Box", set:"Mega Evolution", retailer:"Various", price:null, status:"restocked", date:"2026-11-09", note:"Set released Nov 6."},
+    {name:"Delta Reign Booster Display Box", set:"Mega Evolution", retailer:"Various", price:null, status:"restocked", date:"2026-11-09", note:""},
+    {name:"Delta Reign Booster Bundle", set:"Mega Evolution", retailer:"Various", price:null, status:"restocked", date:"2026-11-06", note:""},
+    {name:"Quaquaval ex & Meowscarada ex Deluxe Battle Deck (2)", set:"Scarlet & Violet", retailer:"Walmart", price:39.97, status:"in", date:"", note:"In stock per NowInStock."},
+    {name:"Mega Evolution Handbook", set:"Mega Evolution", retailer:"Amazon", price:8.28, status:"in", date:"", note:"Also in stock at Walmart, $8.28."},
+    {name:"Pokéball 9-Pocket Portfolio", set:"Accessories", retailer:"Target", price:13.49, status:"in", date:"", note:"Per NowInStock."},
+    {name:"Eevee 3-Ring Album", set:"Accessories", retailer:"Amazon", price:17.99, status:"in", date:"", note:"Per NowInStock."},
+    {name:"Pokémon Center (all TCG)", set:"Other", retailer:"Pokémon Center", price:null, status:"none", date:"2026-11-13", note:"No US queue seen today. Checkout reportedly under maintenance for over a week. Last drop: 30th Celebration Poster Collection, Oct 27."}
+  ],
+  drops: [
+    {when:"Nov 13 · ~3 PM PT", retailer:"Walmart", text:"Cynthia's Garchomp ex Premium Collection ($49.97) checking out online."},
+    {when:"Nov 13 · ~2 PM PT", retailer:"Costco", text:"Ascended Heroes 5 Mini Tins + 5 promos bundle queue."},
+    {when:"Nov 13 · morning", retailer:"Macy's", text:"30th UPC, Ditto Collection and Delta Reign ETB in and out of stock; up to $50 off at checkout."},
+    {when:"Nov 13 · morning", retailer:"Amazon", text:"30th Celebration ETB $59.99 via Amazon Business."},
+    {when:"Nov 13 · evening", retailer:"Costco", text:"30th Celebration ETB + Booster Bundle 2-Pack ($125.99) queue opened, checked out for a while, then sold out."},
+    {when:"Nov 13 · 12 AM PT", retailer:"Target", text:"Overnight release: Unova Heavy Hitters, Binder Collection, Darkrai/Zeraora/Dragonite ex tins and leftovers from Wednesday. Restockd logged 16 restocks across 4 products by 5:39 AM ET."},
+    {when:"Nov 13", retailer:"Pokémon Center", text:"No US queue observed."},
+    {when:"Nov 12 · 2 PM PT", retailer:"Walmart", text:"30th Celebration drawing (UPC, Figure, Poster, Knock Out bundle). Closed; results expected around Nov 13."},
+    {when:"Nov 12", retailer:"Walmart", text:"Cynthia's Garchomp ex Premium Collection spotted in select stores at $49.97."},
+    {when:"Nov 11 · 8 AM PT", retailer:"Target", text:"Drawing closed for the 30th Celebration Booster Bundle and Ascended Heroes Erika & Larry collections."},
+    {when:"Nov 11", retailer:"Target", text:"Drawing winners picked for 30th Booster Bundle, Destined Rivals 3-pack and Ascended Heroes Erika & Larry."},
+    {when:"Nov 10", retailer:"Costco", text:"30th Celebration Day & Night UPC 2-Pack ($288.99) reported coming online, 100K+ units on order. No date yet."},
+    {when:"Nov 7", retailer:"Amazon", text:"Invite requests reopened for the 30th Celebration Elite Trainer Box."},
+    {when:"Nov 6", retailer:"All", text:"Delta Reign and 30th Celebration Ultra-Premium Collection release day."}
+  ],
+  // Store drops: drawings, online drops and in-store info by retailer
+  events: [
+    {retailer:"Costco", type:"Online drop", status:"restocked", title:"Ascended Heroes 5 Mini Tins + 5 Promo Cards",
+     when:"Queue ~2 PM PT Fri Nov 13",
+     items:[], note:"Membership required."},
+    {retailer:"Walmart", type:"Online drop", status:"in", title:"Cynthia's Garchomp ex Premium Collection",
+     when:"Checking out ~3 PM PT Fri Nov 13",
+     items:[["Premium Collection (6 packs + promos)", 49.97]], note:"Sold and shipped by Walmart. Pack sets may vary."},
+    {retailer:"Macy's", type:"Online", status:"restocked", title:"30th UPC, Ditto Collection & Delta Reign ETB",
+     when:"Fri Nov 13 morning · in and out of stock",
+     items:[["30th UPC (Night) with offer", 299.99]], note:"Up to $50 off at checkout. Still above the $179.99 MSRP, but below resale (~$370)."},
+    {retailer:"Amazon", type:"Online", status:"restocked", title:"30th Celebration ETB via Amazon Business",
+     when:"Fri Nov 13 morning",
+     items:[["30th Celebration ETB", 59.99]], note:"Business price, ships and sold by Amazon. Needs an Amazon Business account. Regular Amazon has invite requests."},
+    {retailer:"Costco", url:"https://www.costco.com/.product.2007501.html", type:"Online drop", status:"upcoming", title:"30th Celebration Day & Night UPC 2-Pack (Espeon + Umbreon)",
+     when:"Expected later in November · date not confirmed",
+     items:[["UPC 2-Pack bundle · SKU 2007501", 288.99]],
+     note:"Online only. Reportedly 100K+ units on order. Stock could be shifted to warehouses if the online drop doesn't happen. Costco doesn't announce times; it just goes live."},
+    {retailer:"Costco", url:"https://www.costco.com/.product.2007500.html", type:"In-warehouse", status:"upcoming", title:"30th Celebration UPC singles",
+     when:"Reportedly mid-December into January",
+     items:[["Ultra-Premium Collection (single) · SKU 2007500", 139.99]],
+     note:"Look up the item number in the Costco app and check the front seasonal and toy aisles."},
+    {retailer:"Costco", url:"https://www.costco.com/.product.2007497.html", type:"Online drop", status:"soldout", title:"30th Celebration ETB + Booster Bundle 2-Pack",
+     when:"Fri Nov 13 · evening · queue",
+     items:[["ETB + Booster Bundle (30 packs)", 125.99]],
+     note:"Membership required. Limit 1 per membership per 24 hours. Checked out for a while, then sold out."},
+    {retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", type:"Drawing", status:"upcoming", title:"Next Walmart drawing", always:true,
+     when:"Not announced yet · recent ones ran Wed/Thu 2–3 PM PT",
+     items:[],
+     note:"Walmart has run Pokémon drawings most weeks since late August. Watch @PokemonRestocks or Restockd for the announcement, usually a day before."},
+    {retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", type:"Drawing", status:"drawing", title:"30th Celebration drawing",
+     when:"Thu Nov 12 · 2–3 PM PT · closed",
+     items:[["Ultra-Premium Collection (Day or Night, random)", 224.97],["Figure Collection (Mew & Mewtwo)", 39.97],["Poster Collection", 19.97],["Knock Out 4-count bundle", 47.92]],
+     note:"Results usually go out the next day. Check your Walmart order history."},
+    {retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", type:"Drawing", status:"soldout", title:"Delta Reign + 30th Celebration drawing",
+     when:"Wed Nov 4 · 2–3 PM PT · results out Nov 7",
+     items:[["Delta Reign Elite Trainer Box", 60.00],["Delta Reign Booster Bundle", 34.97],["Delta Reign 3-Pack Blister", 15.97],["30th Ultra-Premium Collection", 224.97],["Ditto Premium Collection*", 49.97],["Prismatic Evolutions ETB*", 69.00]],
+     note:"*Item–price match for these two is my best reading of TrackaLacker's list. Drawing is over."},
+    {retailer:"Walmart", type:"In-store", status:"in", title:"Cynthia's Garchomp ex Premium Collection",
+     when:"Spotted Nov 12 · select stores",
+     items:[["Premium Collection", 49.97]],
+     note:"Reportedly limit 1 per customer. Availability varies by store."},
+    {retailer:"Walmart", type:"Online queue", status:"none", title:"Wednesday 9 PM ET queue",
+     when:"Weekly · ~6 PM PT",
+     items:[],
+     note:"Since drawings started, most Pokémon goes through the afternoon drawing. The evening queue has mostly carried other trading cards; no Pokémon went live in the Nov 4 queue."},
+    {retailer:"Target", type:"Drawing", status:"drawing", title:"30th Celebration Booster Bundle + Ascended Heroes Erika & Larry collections",
+     when:"Closed Wed Nov 11 · 8 AM PT · winners being picked",
+     items:[],
+     note:"One entry per guest. If you're picked, Target emails you a link to finish buying by a deadline. Check your email (and spam)."},
+    {retailer:"Target", type:"Online drop", status:"restocked", title:"Friday overnight release",
+     when:"Fri Nov 13 · from ~12 AM PT",
+     items:[["Unova Heavy Hitters Premium Collection", 79.99],["30th Celebration Binder Collection", 39.99],["Mega Forces Tin", 24.99]],
+     note:"Also listed: Darkrai ex, Zeraora ex and Dragonite ex tins. Target was slowing down by morning."},
+    {retailer:"Target", type:"Drawing", status:"soldout", title:"Destined Rivals 3-Booster Blister (Kangaskhan)",
+     when:"Closed Wed Nov 4 · Target's first drawing",
+     items:[["3-Booster Blister", 14.99]], note:""},
+    {retailer:"Target", type:"Online drops", status:"none", title:"Weekly pattern",
+     when:"Mostly Fri ~11 PM Thu – 3 AM PT",
+     items:[], note:"Most Target.com Pokémon restocks land overnight, most often early Friday morning. Stores restock on their own vendor days."},
+    {retailer:"GameStop", type:"In-store + online", status:"in", title:"Delta Reign Groudon promo card",
+     when:"Since Nov 6 · while supplies last",
+     items:[], note:"Spend $15+ on Pokémon TCG at GameStop to get a Groudon promo card (Best Buy gives Giratina)."},
+    {retailer:"GameStop", type:"Pricing", status:"none", title:"Delta Reign at GameStop costs more than MSRP",
+     when:"Preorder prices (Oct 18)",
+     items:[["Delta Reign ETB ($85.49 with Pro)", 89.99],["Delta Reign Booster Box ($284.99 with Pro)", 299.99]],
+     note:"MSRP is $49.99 (ETB) and $161.64 (box). One per account."},
+    {retailer:"Sam's Club", type:"In-store", status:"in", title:"151 Mini Tins",
+     when:"Reported Nov 9 · varies by club",
+     items:[], url:"https://restockd.app/pokemon-in-store",
+     note:"Check Restockd's in-store page for clubs that got them. Sam's Pokémon drops tend to land Tuesday mornings; Plus members get 1 hour early access."},
+    {retailer:"Sam's Club", type:"Upcoming", status:"upcoming", title:"30th Celebration at Sam's Club",
+     when:"Not announced",
+     items:[], note:"Sam's Club hasn't announced item numbers, prices or a drop date for 30th Celebration. Online drops need a Plus membership."},
+    {retailer:"Dollar General", type:"In-store", status:"upcoming", title:"30th Celebration shipments",
+     when:"Early October through December",
+     items:[["30th Celebration ex Box (100K units per shipment)", 25.00]], url:"https://restockd.app/blog/dollar-general-pokemon-30th-celebration",
+     note:"Poster Collections, ETBs and ex Boxes come first; the ex Tin and Knock Out Collection arrive in December. Stores get stock at different times."},
+    {retailer:"Five Below", type:"In-store", status:"none", title:"Last nationwide drop: Sept 12",
+     when:"At store opening · limit 3 packs",
+     items:[], note:"Many stores only got Pitch Black packs. No new nationwide drop announced. Stores get trucks 2–3 times a week; cards often sell out the same day."},
+  ],
+  howto: {
+    Walmart: ["Free to enter, no Walmart+ needed. Each drawing is open for 1 hour.",
+              "Save your default address and card first: winners are charged and shipped automatically.",
+              "Pick your quantity before submitting. Winners are picked in waves, usually within 24–72 hours.",
+              "Drawing purchases may not be returnable."],
+    Costco: ["Membership required; limit usually 1 per membership per 24 hours.",
+             "Online drops use a queue and go live without notice.",
+             "If you get a 'no more attempts' error, paste the product link into your browser again.",
+             "In-warehouse drops are often more reliable than online."],
+    Target: ["Drawings: sign in to Target.com and tap Enter. One entry per guest.",
+             "If picked, Target emails a link: you must buy before the deadline in the email.",
+             "If the Target app gives you trouble, enter on a mobile browser or computer.",
+             "Online drops: mostly overnight Thursday into Friday (PT)."],
+    GameStop: ["Prices are often above MSRP; PowerUp Pro members get a small discount.",
+               "Spend $15+ on Pokémon TCG to get the Delta Reign Groudon promo while supplies last."],
+    "Sam's Club": ["Membership required; online exclusives need Plus.",
+                   "Pokémon drops usually come in waves on Tuesday mornings, not every week.",
+                   "Plus members get 1 hour early in-club access. Use Scan & Go to check out fast."],
+    "Dollar General": ["No chain-wide restock day: if your store had cards last Tuesday, check again next Tuesday.",
+                       "Look in the toy aisle and at checkout."],
+    "Five Below": ["No schedule: stores get small amounts on truck days, 2–3 times a week.",
+                   "Go early on weekday mornings; cards often sell out the same day."]
+  },
+  // MSRP vs market (resale). market = latest price found; asOf = date of that price.
+  prices: [
+    {name:"30th Celebration Ultra-Premium Collection (Day)", history:[["2026-10-12",563.56],["2026-10-18",562.56],["2026-10-22",534.91],["2026-10-27",529.98],["2026-10-29",524.99],["2026-11-02",439.99],["2026-11-08",374.99],["2026-11-13",375.0]], msrp:179.99, market:375.00, low:347.16, high:391.75, packs:30, asOf:"2026-11-13", source:"PriceCharting (latest sale)", srcUrl:"https://www.pricecharting.com/game/pokemon-30th-celebration/ultra-premium-collection-day", note:"Recent sales $374.99–$375. Was $563 in mid-October. Walmart drawing price $224.97 is still well under market."},
+    {name:"30th Celebration Ultra-Premium Collection (Night)", history:[["2026-10-03",719.9],["2026-10-08",684.99],["2026-10-14",684.47],["2026-10-18",594.9],["2026-10-23",584.86],["2026-10-29",574.0],["2026-11-03",450.9],["2026-11-08",419.99],["2026-11-13",367.84]], msrp:179.99, market:367.84, low:367.84, high:414.37, packs:30, asOf:"2026-11-13", source:"TCGplayer market price", srcUrl:"https://www.tcgplayer.com/product/704191/pokemon-me-30th-celebration-30th-celebration-ultra-premium-collection-night", note:"Most recent TCGplayer sale $379.99. Was $684 in mid-October."},
+    {name:"Prismatic Evolutions Elite Trainer Box", history:[["2026-09-07",149.99],["2026-09-17",143.39],["2026-09-27",149.5],["2026-10-02",137.99],["2026-10-07",124.2],["2026-10-17",119.99],["2026-10-27",129.57],["2026-11-01",120.0],["2026-11-06",114.98],["2026-11-11",110.0],["2026-11-13",120.18]], msrp:49.99, market:120.18, low:108.00, high:130.50, packs:9, asOf:"2026-11-13", source:"PriceCharting", srcUrl:"https://www.pricecharting.com/game/pokemon-prismatic-evolutions/elite-trainer-box", note:"Most eBay sales on Nov 13 were $108–$130.50."},
+    {name:"30th Celebration Ditto Premium Collection", history:[["2026-09-16",193.96],["2026-11-10",96.99]], msrp:39.99, market:96.99, low:96.99, high:98.78, packs:8, asOf:"2026-11-10", source:"TCGplayer", srcUrl:"https://seller.tcgplayer.com/blog/30th-celebration-quick-facts", note:"Was about $194 in September."},
+    {name:"Delta Reign Pokémon Center ETB", history:[["2026-10-09",497.51],["2026-11-12",154.99]], msrp:59.99, market:154.99, low:139.24, high:154.99, packs:11, asOf:"2026-11-12", source:"The Lab TCG (TCGplayer)", srcUrl:"https://thelabtcg.com/launch/delta-reign", note:"Pokémon Center exclusive."},
+    {name:"Delta Reign Elite Trainer Box", history:[["2026-08-22",199.85],["2026-10-09",130.18],["2026-10-21",106.29],["2026-11-12",82.01]], msrp:49.99, market:82.01, low:74.76, high:90.95, packs:9, asOf:"2026-11-12", source:"The Lab TCG (TCGplayer)", srcUrl:"https://thelabtcg.com/launch/delta-reign", note:"Falling since release. Walmart drawing price was $60.00."},
+    {name:"Delta Reign Booster Bundle", history:[["2026-10-21",66.46],["2026-11-12",40.48]], msrp:26.94, market:40.48, packs:6, asOf:"2026-11-12", source:"The Lab TCG (TCGplayer)", srcUrl:"https://thelabtcg.com/launch/delta-reign", note:"Walmart drawing price was $34.97."},
+    {name:"Delta Reign Booster Box", history:[["2026-10-09",261.12],["2026-10-21",238.91],["2026-11-04",226.95],["2026-11-12",189.99]], msrp:161.64, market:189.99, packs:36, asOf:"2026-11-12", source:"The Lab TCG (TCGplayer)", srcUrl:"https://thelabtcg.com/launch/delta-reign", note:"Cheapest per pack at MSRP ($4.49)."}
+  ],
+  windows: [
+    {retailer:"Target (online)", window:"Fri ~12–3 AM PT", note:"Most drops land Friday overnight. Some hot items go to drawings instead."},
+    {retailer:"Walmart (online)", window:"Wed ~6–9 PM PT", note:"Hottest items have used 1-hour drawings (e.g. 2–3 PM PT)."},
+    {retailer:"Pokémon Center", window:"Weekdays ~7–11 AM PT", note:"Queue-based, unannounced. 2026 queues opened ~10 AM–2 PM ET."},
+    {retailer:"Costco", window:"Varies", note:"Online queues, membership required, limit 1 per membership."},
+    {retailer:"Amazon", window:"Varies", note:"Invite requests for hot items."},
+    {retailer:"Best Buy", window:"Release days", note:"Online invites on release days."},
+    {retailer:"Target (in-store)", window:"Sun–Mon mornings", note:"Shelf resets; depends on vendor visits."}
+  ],
+  sources: [
+    ["Restockd – Pokémon tracker","https://restockd.app/brands/pokemon"],
+    ["Restockd – News","https://restockd.app/pokemon-news"],
+    ["Restockd – Pokémon Center drops","https://restockd.app/pokemon-center-restocks"],
+    ["NowInStock – Pokémon cards","https://www.nowinstock.net/collectibles/tradingcards/pokemoncards/"],
+    ["@PokemonRestocks on X","https://x.com/PokemonRestocks"],
+    ["@PokemonDealsTCG on X","https://x.com/PokemonDealsTCG"],
+    ["TCG Drop Radar – Restock Playbook","https://tcgdropradar.com/playbook/"],
+    ["TrackaLacker – Walmart drawing guide","https://www.trackalacker.com/articles/news/walmart-draw-system-guide"],
+    ["TrackaLacker – Walmart Wednesday drops","https://www.trackalacker.com/articles/news/walmart-wednesday-pokemon-card-drops"],
+    ["@PokeTCGAlerts – Costco UPC update","https://x.com/PokeTCGAlerts/status/2119628931733061750"],
+    ["@GlitchedDrops – Costco UPC SKUs","https://x.com/GlitchedDrops/status/2119837732365029713"],
+    ["@PokemonDealsTCG on X (your screen recording, 5:08 PM PT Nov 13)","https://x.com/PokemonDealsTCG"],
+    ["TrackaLacker – Target drawings","https://www.trackalacker.com/articles/news/target-drawing-system"],
+    ["Restockd – Dollar General 30th Celebration","https://restockd.app/blog/dollar-general-pokemon-30th-celebration"],
+    ["TCG Drop Radar – Sam's Club","https://tcgdropradar.com/retailer/sams-club/"],
+    ["Botbro – Five Below restocks","https://www.botbro.io/blog/when-does-five-below-restock"],
+    ["HotDropStock – Delta Reign / GameStop","https://hotdropstock.com/guides/delta-reign-where-to-buy/"]
+  ]
+};
+/* =========================================================================== */
+
+// Link for each item: uses p.url if set, otherwise a search on that store's site.
+function storeUrl(retailer, name, url){
+  if (url) return url;
+  const q = encodeURIComponent("Pokemon " + name.replace(/\(.*?\)|\*/g,"").trim());
+  const map = {
+    "Target":"https://www.target.com/s?searchTerm="+q,
+    "Walmart":"https://www.walmart.com/search?q="+q,
+    "Costco":"https://www.costco.com/s?keyword="+q,
+    "Amazon":"https://www.amazon.com/s?k="+q,
+    "Best Buy":"https://www.bestbuy.com/site/searchpage.jsp?st="+q,
+    "Pokémon Center":"https://www.pokemoncenter.com/category/trading-card-game",
+    "GameStop":"https://www.gamestop.com/search/?q="+q,
+    "Sam's Club":"https://www.samsclub.com/s/"+q,
+    "Five Below":"https://www.fivebelow.com/",
+    "Dollar General":"https://www.dollargeneral.com/",
+    "Macy's":"https://www.macys.com/shop/search?keyword="+q
+  };
+  return map[retailer] || "https://restockd.app/brands/pokemon";
+}
+function goBtn(retailer, name, url){
+  const known = ["Target","Walmart","Costco","Amazon","Best Buy","Pokémon Center","GameStop","Sam's Club","Five Below","Dollar General","Macy's"].includes(retailer);
+  const isDraw = url && url.includes("/collectibles/draw");
+  const label = isDraw ? `Open Walmart Drawings page ↗` : url ? `Open at ${retailer} ↗` : known ? `Search ${retailer} ↗` : `Find on Restockd ↗`;
+  const extra = isDraw ? `<a class="go alt" href="https://www.walmart.com/orders" target="_blank" rel="noopener">Check if I won (Walmart orders) ↗</a>` : "";
+  return `<a class="go${url ? "" : " alt"}" href="${esc(storeUrl(retailer, name, url))}" target="_blank" rel="noopener">${esc(label)}</a>` + extra;
+}
+
+// Focus filter: the sets this collector cares about. Edit FOCUS to change.
+// Each set gets a colored marker. "on" = shown by default.
+const SETS = [
+  {key:"dr",  label:"Delta Reign",      color:"#3fa9f5", re:/delta reign/i,              on:true},
+  {key:"30",  label:"30th Celebration", color:"#ffcc33", re:/30th/i,                     on:true},
+  {key:"upc", label:"UPC",              color:"#b07cff", re:/ultra-premium|\bupc\b/i,  on:true}
+];
+let showAll = false;
+try { const v = JSON.parse(localStorage.getItem("sets2") || "null"); if (v) { SETS.forEach(x => { if (x.key in v.on) x.on = v.on[x.key]; }); showAll = !!v.all; } } catch(e) {}
+function saveSets(){ try { localStorage.setItem("sets2", JSON.stringify({all:showAll, on:Object.fromEntries(SETS.map(x => [x.key, x.on]))})); } catch(e) {} }
+function inFocus(...texts){ if (showAll) return true; const t = texts.filter(Boolean).join(" "); return SETS.some(x => x.on && x.re.test(t)); }
+function markers(...texts){ const t = texts.filter(Boolean).join(" "); return SETS.filter(x => x.re.test(t)).map(x => `<span class="mk" style="--c:${x.color}">${x.label}</span>`).join(""); }
+function setColor(...texts){ const t = texts.filter(Boolean).join(" "); const x = SETS.find(x => x.re.test(t)); return x ? x.color : "var(--line)"; }
+function renderSets(){
+  $("#sets").innerHTML = `<span class="lbl">// Sets — tap to filter</span>` +
+    SETS.map(x => `<button class="chip${!showAll && x.on ? " on" : ""}" style="--c:${x.color}" data-set="${x.key}">${x.label}</button>`).join("") +
+    `<button class="chip all${showAll ? " on" : ""}" data-set="all">Everything</button>`;
+}
+
+const LABEL = {in:"In stock", restocked:"Restocked (may be gone)", soldout:"Sold out", drawing:"Drawing / invite", upcoming:"Upcoming", none:"No drop"};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtDate = d => d ? new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "";
+
+$("#updated").textContent = "Updated " + DATA.updated.replace(" (snapshot, not live)","");
+
+// stats
+function renderStats(){
+const P = DATA.products.filter(p => inFocus(p.name, p.set));
+const count = st => P.filter(p => p.status === st).length;
+const todayStr = new Date().toLocaleDateString("en-CA",{timeZone:"America/Los_Angeles"});
+const today = P.filter(p => p.date === todayStr && p.status !== "none").length;
+$("#stats").innerHTML = [
+  [P.length, "Products tracked"],
+  [today, "Dropped today"],
+  [count("in"), "In stock"],
+  [count("soldout"), "Sold out"],
+  [count("drawing"), "Drawings / invites"],
+  [count("upcoming"), "Upcoming"]
+].map(([n,l]) => `<div class="stat"><b>${n}</b><small>${l}</small></div>`).join(""); }
+renderStats();
+
+// legend
+$("#legend").innerHTML = Object.entries(LABEL).map(([k,v]) => `<span class="pill s-${k}">${v}</span>`).join("");
+
+// filters
+const retailers = [...new Set(DATA.products.map(p => p.retailer))].sort();
+$("#fRetailer").innerHTML = `<option value="">All stores</option>` + retailers.map(r => `<option>${esc(r)}</option>`).join("");
+$("#fStatus").innerHTML = `<option value="">All statuses</option>` + Object.entries(LABEL).map(([k,v]) => `<option value="${k}">${v}</option>`).join("");
+
+const ORDER = {in:0, restocked:1, drawing:2, upcoming:3, soldout:4, none:5};
+function render(){
+  const q = $("#q").value.toLowerCase(), r = $("#fRetailer").value, s = $("#fStatus").value;
+  const rows = DATA.products
+    .filter(p => inFocus(p.name, p.set) && (!q || (p.name+" "+p.set).toLowerCase().includes(q)) && (!r || p.retailer === r) && (!s || p.status === s))
+    .sort((a,b) => ORDER[a.status]-ORDER[b.status] || (b.date||"").localeCompare(a.date||""));
+  $("#list").innerHTML = rows.length ? rows.map(p => `
+    <div class="card" style="--set:${setColor(p.name, p.set)}">
+      <div>${markers(p.name, p.set)}<br><span class="ret">${esc(p.retailer)}</span><div class="name">${esc(p.name)}</div></div>
+      <div class="price">${p.price != null ? "$"+p.price.toFixed(2) : "—"}</div>
+      <div class="meta"><span class="pill s-${p.status}">${LABEL[p.status]}</span>${esc(p.set)}${p.date ? " · "+fmtDate(p.date) : ""}</div>
+      ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+      ${goBtn(p.retailer, p.name, p.url)}
+    </div>`).join("") : `<div class="empty">No matches.</div>`;
+}
+["#q","#fRetailer","#fStatus"].forEach(id => $(id).addEventListener("input", render));
+render();
+
+const EV_ORDER = {upcoming:0, in:1, restocked:2, drawing:3, soldout:4, none:5};
+const EV_LABEL = {...LABEL, drawing:"Drawing closed – results pending", soldout:"Sold out / over"};
+function renderCw(){
+  const r = $("#fCw").value;
+  const evs = DATA.events.filter(e => (!r || e.retailer === r) && (e.always || e.type === "Online drops" || e.status === "none" && !e.items.length ? true : inFocus(e.title, e.note, e.items.map(i => i[0]).join(" ")))).sort((a,b) => EV_ORDER[a.status]-EV_ORDER[b.status]);
+  $("#cwList").innerHTML = evs.map(e => `
+    <div class="ev" style="--set:${setColor(e.title, e.items.map(i => i[0]).join(" "))}">
+      <div class="ev-head">
+        <div>${markers(e.title, e.items.map(i => i[0]).join(" "))}<br><span class="ret">${esc(e.retailer)} · ${esc(e.type)}</span><div class="ev-title">${esc(e.title)}</div><div class="ev-when">${esc(e.when)}</div></div>
+        <span class="pill s-${e.status}">${EV_LABEL[e.status]}</span>
+      </div>
+      ${e.items.length ? `<ul>${e.items.map(([n,p]) => `<li><span>${esc(n)}</span><span>$${p.toFixed(2)}</span></li>`).join("")}</ul>` : ""}
+      ${e.note ? `<div class="note">${esc(e.note)}</div>` : ""}
+      ${goBtn(e.retailer, e.title, e.url)}
+    </div>`).join("");
+  const keys = (r ? [r] : Object.keys(DATA.howto)).filter(k => DATA.howto[k]);
+  $("#howto").innerHTML = keys.map(k => `<h3>How ${k} works</h3><ul>${DATA.howto[k].map(t => `<li>${esc(t)}</li>`).join("")}</ul>`).join("");
+}
+$("#fCw").innerHTML = `<option value="">All stores</option>` + [...new Set(DATA.events.map(e => e.retailer))].sort().map(r => `<option>${esc(r)}</option>`).join("");
+$("#fCw").addEventListener("input", renderCw);
+renderCw();
+
+
+// ---- charts (hand-drawn SVG) ----
+// Touch or drag across a chart to move the marker point and read the price at each date.
+const CHARTS = {};
+function tipGroup(){ return `<g class="tip"><line class="tip-x" y1="0" y2="0"/><circle class="tip-dot" r="5"/><rect class="tip-box" rx="2"/><text class="tip-t1"></text><text class="tip-t2"></text></g>`; }
+function moveTip(svg, i){
+  const c = CHARTS[svg.dataset.cid]; if (!c) return; const pt = c.pts[i]; if (!pt) return;
+  const g = svg.querySelector(".tip");
+  const ln = g.querySelector(".tip-x"); ln.setAttribute("x1", pt.x); ln.setAttribute("x2", pt.x); ln.setAttribute("y1", c.top); ln.setAttribute("y2", c.bottom);
+  const d = g.querySelector(".tip-dot"); d.setAttribute("cx", pt.x); d.setAttribute("cy", pt.y); d.setAttribute("fill", pt.c);
+  const t1 = g.querySelector(".tip-t1"), t2 = g.querySelector(".tip-t2"), r = g.querySelector(".tip-box");
+  t1.textContent = pt.l1; t2.textContent = pt.l2; t2.style.fill = pt.c2 || "#8a919c";
+  const w = Math.max(pt.l1.length, pt.l2.length) * 5.9 + 14, h = 32;
+  let bx = pt.x + 10; if (bx + w > c.W - 2) bx = pt.x - 10 - w;
+  let by = pt.y - h - 8; if (by < 2) by = pt.y + 10;
+  r.setAttribute("x", bx); r.setAttribute("y", by); r.setAttribute("width", w); r.setAttribute("height", h);
+  t1.setAttribute("x", bx + 7); t1.setAttribute("y", by + 13); t2.setAttribute("x", bx + 7); t2.setAttribute("y", by + 26);
+  svg.dataset.cur = i;
+}
+function nearest(svg, evt){
+  const c = CHARTS[svg.dataset.cid]; const m = svg.getScreenCTM(); if (!c || !m) return -1;
+  const p = new DOMPoint(evt.clientX, evt.clientY).matrixTransform(m.inverse());
+  let best = -1, bd = Infinity;
+  c.pts.forEach((q, i) => { const dd = c.mode === "xy" ? (q.x-p.x)**2 + (q.y-p.y)**2 : Math.abs(q.x - p.x); if (dd < bd) { bd = dd; best = i; } });
+  return best;
+}
+function onChart(evt){
+  const svg = evt.target.closest && evt.target.closest("svg[data-cid]"); if (!svg) return;
+  const i = nearest(svg, evt); if (i >= 0 && String(i) !== svg.dataset.cur) moveTip(svg, i);
+}
+function initTips(root){ root.querySelectorAll("svg[data-cid]").forEach(svg => { const c = CHARTS[svg.dataset.cid]; moveTip(svg, c.start); }); }
+function onKey(evt){
+  const svg = evt.target.closest && evt.target.closest("svg[data-cid]"); if (!svg) return;
+  const c = CHARTS[svg.dataset.cid]; let i = +svg.dataset.cur;
+  if (evt.key === "ArrowRight") i = Math.min(c.pts.length - 1, i + 1); else if (evt.key === "ArrowLeft") i = Math.max(0, i - 1); else return;
+  evt.preventDefault(); moveTip(svg, i);
+}
+["#priceList", "#priceOverview"].forEach(id => { const el = $(id);
+  el.addEventListener("pointermove", onChart); el.addEventListener("pointerdown", onChart); el.addEventListener("keydown", onKey); });
+const fmtD = t => new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
+const money = v => "$" + v.toFixed(2);
+const DAY = 864e5;
+const tms = d => new Date(d+"T12:00:00").getTime();
+function lineChart(p, color){
+  const h = (p.history||[]).map(([d,v]) => [tms(d), v]);
+  if (h.length < 2) return "";
+  const W=320, H=140, L=40, R=12, T=12, B=22;
+  const x0=h[0][0], x1=h[h.length-1][0];
+  const vals=h.map(a=>a[1]).concat([p.msrp]);
+  let y0=Math.min(...vals)*0.85, y1=Math.max(...vals)*1.06;
+  const X=t=>L+(t-x0)/(x1-x0||1)*(W-L-R), Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+  const pts=h.map(([t,v])=>`${X(t).toFixed(1)},${Y(v).toFixed(1)}`);
+  const area=`M${X(x0)},${Y(y0)} L${pts.join(" L")} L${X(x1)},${Y(y0)} Z`;
+  const grid=[0,1,2,3].map(i=>{const v=y0+(y1-y0)*i/3;return `<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,.07)"/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end">$${Math.round(v)}</text>`}).join("");
+  const last=h[h.length-1], id="g"+Math.random().toString(36).slice(2,7);
+  CHARTS[id] = {W, top:T, bottom:H-B, mode:"x", start:h.length-1, pts:h.map(([t,v],i) => {
+    const prev = i ? h[i-1][1] : null, ch = prev == null ? "" : `  ${v>=prev?"▲":"▼"} ${money(Math.abs(v-prev))} (${((v-prev)/prev*100).toFixed(0)}%)`;
+    return {x:X(t), y:Y(v), c:color, l1:`${fmtD(t)} · ${money(v)}`, l2:`${(v/p.msrp).toFixed(1)}× MSRP${ch}`, c2: prev==null ? null : (v<prev ? "#4ade80" : "#f87171")}; })};
+  const fmt=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" data-cid="${id}" tabindex="0" role="img" aria-label="${esc(p.name)} market price vs MSRP. Drag or use arrow keys to read each point.">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    ${grid}
+    <path d="${area}" fill="url(#${id})"/>
+    <line x1="${L}" x2="${W-R}" y1="${Y(p.msrp)}" y2="${Y(p.msrp)}" stroke="#eceef1" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text class="lbl-msrp" x="${W-R}" y="${Y(p.msrp)-4}" text-anchor="end">MSRP $${p.msrp.toFixed(2)}</text>
+    <polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+    ${h.map(([t,v])=>`<circle cx="${X(t)}" cy="${Y(v)}" r="2" fill="${color}"/>`).join("")}
+    ${tipGroup()}
+    <text x="${L}" y="${H-6}">${fmt(x0)}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fmt(x1)}</text>
+  </svg></div>
+  <div class="chart-key"><span style="color:${color}"><i></i>Market price</span><span><i class="dash"></i>MSRP</span><span>👆 Drag across the chart</span></div>`;
+}
+function overviewChart(rows){
+  const series = rows.filter(r => (r.history||[]).length >= 2);
+  if (!series.length) return "";
+  const W=340, H=200, L=34, R=12, T=14, B=24;
+  const all = series.flatMap(r => r.history.map(([d,v]) => [tms(d), v/r.msrp]));
+  const x0=Math.min(...all.map(a=>a[0])), x1=Math.max(...all.map(a=>a[0]));
+  const y0=0, y1=Math.ceil(Math.max(...all.map(a=>a[1]), 2));
+  const X=t=>L+(t-x0)/(x1-x0||1)*(W-L-R), Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+  const PAL=["#ff6a1a","#60a5fa","#4ade80","#c4b5fd","#fbbf24","#f87171","#22d3ee","#f472b6"];
+  const grid=Array.from({length:y1+1},(_,i)=>i).map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,${v===1?0:.07})"/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end">${v}×</text>`).join("");
+  const lines=series.map((r,i)=>{const c=PAL[i%PAL.length];const pts=r.history.map(([d,v])=>`${X(tms(d)).toFixed(1)},${Y(v/r.msrp).toFixed(1)}`);const l=r.history[r.history.length-1];
+    return `<polyline points="${pts.join(" ")}" fill="none" stroke="${c}" stroke-width="1.8"/><circle cx="${X(tms(l[0]))}" cy="${Y(l[1]/r.msrp)}" r="3.5" fill="${c}" stroke="#07080a" stroke-width="1.5"/>`}).join("");
+  const fmt=t=>new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  const oid="o"+Math.random().toString(36).slice(2,7);
+  const short=n=>n.replace("30th Celebration ","30th ").replace("Ultra-Premium Collection","UPC").replace("Elite Trainer Box","ETB").replace("Pokémon Center","PC");
+  const opts=series.flatMap((r,i)=>r.history.map(([d,v])=>({x:X(tms(d)),y:Y(v/r.msrp),c:PAL[i%PAL.length],l1:`${short(r.name)}`,l2:`${fmtD(tms(d))} · ${money(v)} · ${(v/r.msrp).toFixed(1)}×`,c2:PAL[i%PAL.length]})));
+  let si=0; opts.forEach((q,i)=>{ if (q.x >= opts[si].x) si=i; });
+  CHARTS[oid]={W, top:T, bottom:H-B, mode:"xy", start:si, pts:opts};
+  return `<h3>Price vs MSRP over time</h3><p>Each line is resale price divided by MSRP. The dashed line is MSRP (1×). Lines heading down mean prices are getting closer to retail.</p>
+  <div class="chart"><svg viewBox="0 0 ${W} ${H}" data-cid="${oid}" tabindex="0" role="img" aria-label="Resale price as a multiple of MSRP over time. Tap a line to read it.">
+    ${grid}
+    <line x1="${L}" x2="${W-R}" y1="${Y(1)}" y2="${Y(1)}" stroke="#eceef1" stroke-width="1.2" stroke-dasharray="4 3"/><text class="lbl-msrp" x="${L+4}" y="${Y(1)+12}">MSRP 1×</text>
+    ${lines}
+    ${tipGroup()}
+    <text x="${L}" y="${H-6}">${fmt(x0)}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${fmt(x1)}</text>
+  </svg></div>
+  <div class="chart-key">${series.map((r,i)=>`<span style="color:${PAL[i%PAL.length]}"><i></i><span>${esc(r.name.replace("30th Celebration ","30th ").replace("Ultra-Premium Collection","UPC").replace("Elite Trainer Box","ETB"))} · ${(r.market/r.msrp).toFixed(1)}×</span></span>`).join("")}</div>`;
+}
+function renderPrices(){
+  const rows = DATA.prices.filter(p => inFocus(p.name)).map(p => ({...p, x: p.market/p.msrp})).sort((a,b) => b.x - a.x);
+  const max = Math.max(...rows.map(r => r.x), 2);
+  $("#priceOverview").innerHTML = overviewChart(rows);
+  $("#priceOverview").classList.toggle("hidden", !rows.some(r => (r.history||[]).length >= 2));
+  $("#priceList").innerHTML = rows.map(p => {
+    const color = p.x >= 2.5 ? "var(--sold)" : p.x >= 1.5 ? "var(--up)" : "var(--in)";
+    const diff = p.market - p.msrp;
+    return `<div class="pr" style="--set:${setColor(p.name)}">
+      <div>${markers(p.name)}</div>
+      <div class="pr-top"><div class="name" style="font-weight:600">${esc(p.name)}</div><div class="mult" style="color:${color}">${p.x.toFixed(1)}×</div></div>
+      ${lineChart(p, p.x >= 2.5 ? "#f87171" : p.x >= 1.5 ? "#fbbf24" : "#4ade80")}
+      <div class="pr-row"><span>MSRP <b>$${p.msrp.toFixed(2)}</b></span><span>Market <b>$${p.market.toFixed(2)}</b></span><span>${diff >= 0 ? "+" : "−"}$${Math.abs(diff).toFixed(2)}</span></div>
+      ${p.low && p.high && p.low !== p.high ? `<div class="pr-row"><span>Range seen across sites</span><b>$${p.low.toFixed(2)} – $${p.high.toFixed(2)}</b></div>` : ""}
+      ${p.packs ? `<div class="pr-row"><span>Per pack: MSRP $${(p.msrp/p.packs).toFixed(2)}</span><span>Market $${(p.market/p.packs).toFixed(2)}</span></div>` : ""}
+      ${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+      <div class="note">${esc(p.source)} · ${fmtDate(p.asOf)} · <a href="${esc(p.srcUrl)}" target="_blank" rel="noopener">See price ↗</a></div>
+    </div>`;
+  }).join("");
+  initTips($("#priceList")); initTips($("#priceOverview"));
+}
+renderPrices();
+
+function renderDrops(){ const tk = DATA.drops.filter(d => inFocus(d.text)).slice(0,8).map(d => `<span><b>${esc(d.retailer)}</b>${esc(d.when)} — ${esc(d.text)}</span>`).join(""); $("#ticker").innerHTML = tk + tk; $("#timeline").innerHTML = DATA.drops.filter(d => inFocus(d.text)).map(d => `
+  <div class="tl-item"><div class="when">${esc(d.when)} · <span class="ret">${esc(d.retailer)}</span></div><div>${esc(d.text)}</div></div>`).join(""); }
+renderDrops();
+
+$("#windows").innerHTML = DATA.windows.map(w => `<tr><td><b>${esc(w.retailer)}</b></td><td>${esc(w.window)}</td><td style="color:var(--muted)">${esc(w.note)}</td></tr>`).join("");
+
+$("#srcList").innerHTML = DATA.sources.map(([t,u]) => `<li><a href="${u}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("");
+
+// set chips (remembered in this browser if possible)
+function renderAll(){ renderSets(); renderStats(); render(); renderCw(); renderPrices(); renderDrops(); }
+$("#sets").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-set]"); if (!b) return;
+  const k = b.dataset.set;
+  if (k === "all") showAll = !showAll;
+  else { if (showAll) { showAll = false; SETS.forEach(x => x.on = false); } const x = SETS.find(x => x.key === k); x.on = !x.on; }
+  saveSets(); renderAll();
+});
+renderAll();
+
+// tabs
+document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === b));
+  ["products","cw","prices","drops","windows","sources"].forEach(v => $("#v-"+v).classList.toggle("hidden", v !== b.dataset.view));
+}));
+</script>
+</body>
+</html>
