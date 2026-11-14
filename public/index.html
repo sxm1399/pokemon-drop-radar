@@ -143,6 +143,19 @@
   .near .btns{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .near .btns .go{margin-top:0}
   #zipForm .go{padding:10px 16px}
+  .rep{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px dashed var(--line)}
+  .rep:last-child{border-bottom:0}
+  .rep b{font-weight:600}
+  .rep .when,.rform .when{font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .rep .ic{font-size:16px;line-height:1.3}
+  .rbtns{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .rbtn{font-family:var(--mono);font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);cursor:pointer;border-radius:2px}
+  .rbtn.in{border-color:var(--in);color:var(--in)} .rbtn.out{border-color:var(--sold);color:var(--sold)}
+  .rform{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line2);background:var(--surface2)}
+  .rform .row{display:flex;gap:8px;flex-wrap:wrap}
+  .rform select,.rform input{flex:1;min-width:120px}
+  .last{grid-column:1/-1;font-family:var(--mono);font-size:11.5px;margin-top:6px}
+  .last.in{color:var(--in)} .last.out{color:var(--sold)}
   /* charts */
   .chart{margin-top:12px;border:1px solid var(--line);background:rgba(255,255,255,.015)}
   .chart svg{display:block;width:100%;height:auto}
@@ -229,6 +242,7 @@
       </form>
       <p id="zipMsg">Saved on this phone only. Nobody else sees it.</p>
     </div>
+    <div class="box" id="reportsBox"></div>
     <div id="nearList"></div>
   </section>
 
@@ -726,6 +740,42 @@ const NEAR_STORES = [
   {name:"Five Below",     tip:"Small amounts on truck days; go early on weekday mornings.", site:"https://www.fivebelow.com/"},
   {name:"Barnes & Noble", tip:"Often overlooked; check the games/hobby section.", site:"https://www.barnesandnoble.com/s/pokemon%20cards"}
 ];
+// ---- Friend stock reports (Netlify function /api/reports) ----
+const API_OK = /netlify\.app$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+let REPORTS = [];
+function ago(ts){ const m = Math.round((Date.now()-ts)/60000); if (m < 60) return m <= 1 ? "just now" : m + " min ago"; const h = Math.round(m/60); return h < 24 ? h + " hr ago" : Math.round(h/24) + " d ago"; }
+async function loadReports(zip){
+  const box = $("#reportsBox");
+  if (!API_OK) { box.innerHTML = `<h3>Friend stock reports</h3><p>Reports are shared on your website. Open <a href="https://pokemon-drop-radar.netlify.app" target="_blank" rel="noopener">pokemon-drop-radar.netlify.app</a> to see and add them.</p>`; return; }
+  box.innerHTML = `<h3>Friend stock reports</h3><p>Loading reports near ${zip}…</p>`;
+  try {
+    const r = await fetch("/api/reports?zip=" + zip, {cache:"no-store"});
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "Error");
+    REPORTS = j.reports || [];
+    box.innerHTML = `<h3>Friend stock reports near ${zip.slice(0,3)}xx · last 3 days</h3>` + (REPORTS.length
+      ? REPORTS.map(x => `<div class="rep"><span class="ic">${x.status === "in" ? "✅" : "❌"}</span><div><b>${esc(x.store)}</b> · ${esc(x.product)} · ${x.status === "in" ? "in stock" : "sold out"}${x.note ? `<br>${esc(x.note)}` : ""}<div class="when">ZIP ${esc(x.zip)} · ${ago(x.ts)}</div></div></div>`).join("")
+      : `<p>No reports yet. Saw Pokémon cards at a store? Tap ✅ or ❌ on that store below so friends know.</p>`);
+  } catch(e) { box.innerHTML = `<h3>Friend stock reports</h3><p>Couldn't load reports right now. Pull to refresh and try again.</p>`; }
+  renderNearCards();
+}
+function openReport(btn){
+  const card = btn.closest(".near"); const status = btn.dataset.status; const storeName = card.dataset.store;
+  card.querySelector(".rform")?.remove();
+  const f = document.createElement("form"); f.className = "rform";
+  f.innerHTML = `<div class="row"><select name="product" aria-label="Product"><option>30th Celebration</option><option>UPC</option><option>Delta Reign</option><option>Other</option></select></div>
+    <input name="note" maxlength="120" placeholder="Optional note, e.g. 3 ETBs at front register" aria-label="Note">
+    <button class="go${status === "out" ? " alt" : ""}" type="submit" style="margin:0">${status === "in" ? "✅ Post: in stock" : "❌ Post: sold out"} at ${esc(storeName)}</button>
+    <span class="when" aria-live="polite"></span>`;
+  f.addEventListener("submit", async ev => {
+    ev.preventDefault(); const msg = f.querySelector(".when"); msg.textContent = "Sending…";
+    try {
+      const r = await fetch("/api/reports", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify({zip: ZIP, store: storeName, status, product: f.product.value, note: f.note.value})});
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || "Error");
+      loadReports(ZIP);
+    } catch(e) { msg.textContent = "Couldn't send: " + e.message; }
+  });
+  card.appendChild(f);
+}
 function mapLink(store, zip){ return "https://www.google.com/maps/search/" + encodeURIComponent(store + " near " + zip); }
 let ZIP = ""; try { ZIP = localStorage.getItem("zip") || ""; } catch(e) {}
 function renderNear(){
@@ -736,21 +786,30 @@ function renderNear(){
     return;
   }
   $("#zipMsg").textContent = `Showing stores near ${zip}. Saved on this phone only.`;
+  renderNearCards();
+  loadReports(zip);
+}
+function renderNearCards(){
+  const zip = ZIP; if (!/^\d{5}$/.test(zip)) return;
+  const lastFor = name => REPORTS.find(x => x.store === name);
   $("#nearList").innerHTML = `
     <div class="card near" style="--set:var(--accent)">
       <div><span class="ret">Live finds</span><div class="name">Who's seen Pokémon cards near ${zip}?</div></div>
       <div class="note">Collectors post photos of in-store finds. Check here before you drive.</div>
       <a class="go" href="https://restockd.app/pokemon-in-store" target="_blank" rel="noopener">Restockd in-store finds ↗</a>
-    </div>` + NEAR_STORES.map(st => `
-    <div class="card near">
+    </div>` + NEAR_STORES.map(st => { const L = lastFor(st.name); return `
+    <div class="card near" data-store="${esc(st.name)}">
       <div><span class="ret">Near ${zip}</span><div class="name">${esc(st.name)}</div></div>
       <div class="note">${esc(st.tip)}</div>
       <div class="btns">
         <a class="go" href="${mapLink(st.name, zip)}" target="_blank" rel="noopener">Stores on map ↗</a>
         <a class="go alt" href="${st.site}" target="_blank" rel="noopener">Pokémon on site ↗</a>
       </div>
-    </div>`).join("");
+      ${L ? `<div class="last ${L.status}">${L.status === "in" ? "✅" : "❌"} Last report: ${esc(L.product)} ${L.status === "in" ? "in stock" : "sold out"} · ${ago(L.ts)}</div>` : ""}
+      ${API_OK ? `<div class="rbtns"><button class="rbtn in" type="button" data-status="in">✅ I saw stock</button><button class="rbtn out" type="button" data-status="out">❌ Sold out</button></div>` : ""}
+    </div>`; }).join("");
 }
+$("#nearList").addEventListener("click", ev => { const b = ev.target.closest(".rbtn"); if (b) openReport(b); });
 $("#zipForm").addEventListener("submit", ev => {
   ev.preventDefault();
   const z = $("#zip").value.trim();
