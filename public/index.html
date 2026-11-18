@@ -540,8 +540,9 @@ const DARK = () => document.documentElement.getAttribute("data-mode") === "dark"
 const SC = () => DARK() ? {g:"#4ade80", y:"#fbbf24", r:"#f87171"} : {g:"#15803d", y:"#b45309", r:"#b91c1c"};
 /* ===================== DATA (edit or replace with fetch) ===================== */
 const DATA = {
-  updated: "Wed Nov 18, 2026 · 1:45 AM PT (snapshot, not live)",
+  updated: "Wed Nov 18, 2026 · 4:50 AM PT (snapshot, not live)",
   products: [
+    {name:"30th Celebration items at Target Black Friday in-store event", set:"30th Celebration", retailer:"Target", price:null, status:"upcoming", date:"2026-11-18", note:"Restockd (posted Nov 17) lists 30th Celebration items for Target's in-store Black Friday event: Sylveon ex / Greninja ex Tin $29.99, Booster Bundle $31.99, Figure Collection $39.99, Battle Deck $24.99. The event date and time were not given in the post. In-store only; stock varies by store."},
     {name:"Flowing Fists (new set, Mega Lucario Z ex)", set:"Mega Evolution", retailer:"Various", price:null, status:"upcoming", date:"2027-02-05", url:"https://www.wargamer.com/pokemon-trading-card-game/flowing-fists", note:"First English set of 2027, releasing Fri Feb 5, 2027 (Wargamer, Oct 21: name and date revealed by Pokémon). Prereleases reported for Jan 23–31. English version of Japan's Aura Seeker (Japan release Nov 27, 2026). Product list and prices not announced yet; preorders will be added here when they open."},
     {name:"Delta Reign Build & Battle Box", set:"Mega Evolution", retailer:"Various", price:null, status:"upcoming", date:"2026-11-20", note:"General retail release Friday, Nov 20 (TCG Drop Radar, Nov 16). Some game stores already sold it at Prerelease events. Contains a 40-card deck, 1 of 4 foil promos, 4 Delta Reign booster packs and a TCG Live code. Price and store list not given."},
     {name:"30th Celebration Knock Out 4-Pack", set:"30th Celebration", retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", price:47.92, status:"upcoming", date:"2026-11-18", note:"In Walmart's next drawing: Wed Nov 18, 2–3 PM PT (announced Nov 17 on Restockd). Free to enter, no Walmart+ needed. Save your address and card first; winners are charged automatically."},
@@ -586,6 +587,7 @@ const DATA = {
     {name:"Pokémon Center (all TCG)", set:"Other", retailer:"Pokémon Center", price:null, status:"none", date:"2026-11-17", note:"No US queue seen Nov 13–17 (Restockd; checked 10:50 PM PT Nov 17). Checkout reportedly under maintenance for over a week. Last drop: 30th Celebration Poster Collection, Oct 27."}
   ],
   drops: [
+    {when:"Nov 18 · 4:50 AM PT", links:[["Restockd restock feed", "https://restockd.app/brands/pokemon"], ["Walmart drawings page", "https://www.walmart.com/shop/collectibles/draw"]], retailer:"Target", text:"Early check: one new item. Restockd (posted Nov 17) lists 30th Celebration products for Target's in-store Black Friday event: Sylveon ex / Greninja ex Tin $29.99, Booster Bundle $31.99, Figure Collection $39.99 and Battle Deck $24.99; the event date was not given. Restockd also says no Target online release is expected tonight, more likely Friday morning. Next up: Walmart drawing today, Wed Nov 18, 2–3 PM PT (30th Celebration Knock Out 4-Pack, $47.92; no UPC) and Delta Reign Build & Battle Box retail Fri Nov 20. No new X posts found for your sets, no Flowing Fists big-store preorders, and the Costco 30th UPC 2-Pack still has no date."},
     {when:"Nov 18 · 1:45 AM PT", links:[["Walmart drawings page", "https://www.walmart.com/shop/collectibles/draw"], ["Restockd news", "https://restockd.app/pokemon-news"]], retailer:"Walmart", text:"Overnight check: nothing new found for 30th Celebration, Delta Reign, UPC or Flowing Fists since 11:10 PM PT, and no new X posts from @PokemonRestocks, @PokemonDealsTCG or @PokeTCGAlerts. Store pages couldn't be opened this run, so this is based on web search only. Next up: Walmart drawing today, Wed Nov 18, 2–3 PM PT (30th Celebration Knock Out 4-Pack, $47.92; no UPC) and Delta Reign Build & Battle Box retail Fri Nov 20. No Flowing Fists big-store preorders yet. Costco 30th UPC 2-Pack still has no date."},
     {when:"Nov 17 · 11:10 PM PT", links:[["Walmart drawings page", "https://www.walmart.com/shop/collectibles/draw"], ["Restockd news", "https://restockd.app/pokemon-news"]], retailer:"Walmart", text:"On-demand late check: nothing new for 30th Celebration, Delta Reign, UPC or Flowing Fists since 10:50 PM PT, and no new X posts from @PokemonRestocks, @PokemonDealsTCG or @PokeTCGAlerts. Restockd has no Nov 18 entries yet. Next up: Walmart drawing Wed Nov 18, 2–3 PM PT (30th Celebration Knock Out 4-Pack, $47.92; no UPC) and Delta Reign Build & Battle Box retail Fri Nov 20. No Pokémon Center US queue since Oct 27. Costco 30th UPC 2-Pack still has no date."},
     {when:"Nov 17 · 10:50 PM PT", links:[["Walmart drawings page", "https://www.walmart.com/shop/collectibles/draw"], ["Restockd news", "https://restockd.app/pokemon-news"], ["Pokénnoisseur release calendar", "https://pokennoisseur.ca/tools/release-calendar"]], retailer:"Walmart", text:"Late check: no new 30th Celebration, Delta Reign, UPC or Flowing Fists drops, drawings, preorders or X posts since 7:45 PM PT. Next up: Walmart drawing tomorrow, Wed Nov 18, 2–3 PM PT (30th Celebration Knock Out 4-Pack, $47.92; no UPC) and Delta Reign Build & Battle Box retail Fri Nov 20. Flowing Fists: no English product list or prices announced yet (Bill's Archive), so no big-store preorders. No Target drawing, no Pokémon Center US queue. Costco 30th UPC 2-Pack still has no date."},
@@ -615,6 +617,10 @@ const DATA = {
   ],
   // Store drops: drawings, online drops and in-store info by retailer
   events: [
+    {retailer:"Target", type:"In-store", status:"upcoming", title:"Target in-store Black Friday event: 30th Celebration items",
+     when:"Date not given yet (posted Nov 17)",
+     items:[["30th Celebration Sylveon ex / Greninja ex Tin", 29.99],["30th Celebration Booster Bundle", 31.99],["30th Celebration Figure Collection", 39.99],["30th Celebration Battle Deck", 24.99]], url:"https://restockd.app/brands/pokemon",
+     note:"Listed by Restockd on Nov 17. In-store only; stock varies by store. Restockd also says no Target online release is expected Wed night; the next one is more likely Friday morning (Nov 20)."},
     {retailer:"Walmart", url:"https://www.walmart.com/shop/collectibles/draw", type:"Drawing", status:"upcoming", title:"Walmart drawing: 30th Celebration Knock Out 4-Pack + more", always:true,
      when:"Wed Nov 18 · 2–3 PM PT (1 hour only)",
      items:[["30th Celebration Knock Out 4-Pack", 47.92],["Ascended Heroes Mega Tin", 29.86],["Pitch Black Booster Bundle", 34.88],["Spring Charizard ex Collection", 49.88],["Destined Rivals 3-Pack 2-Pack Bundle", 39.97],["Winter Mystery Power Box", 31.84]],
@@ -670,8 +676,8 @@ const DATA = {
      when:"Weekly · ~6 PM PT",
      items:[],
      note:"Since drawings started, most Pokémon goes through the afternoon drawing. The evening queue has mostly carried other trading cards; no Pokémon went live in the Nov 4 queue."},
-    {retailer:"Target", type:"Drawing", status:"drawing", title:"30th Celebration Booster Bundle + Ascended Heroes Erika & Larry collections",
-     when:"Closed Wed Nov 11 · 8 AM PT · winners being picked",
+    {retailer:"Target", type:"Drawing", status:"soldout", title:"30th Celebration Booster Bundle + Ascended Heroes Erika & Larry collections",
+     when:"Closed Wed Nov 11 · 8 AM PT · winners picked",
      items:[],
      note:"One entry per guest. If you're picked, Target emails you a link to finish buying by a deadline. Check your email (and spam)."},
     {retailer:"Target", type:"Online drop", status:"restocked", title:"Friday overnight release",
