@@ -1370,6 +1370,23 @@ const csSet = r => (DATA.cards.groups[r[0]] || ["", ""])[0];
 const csId = (pid, pr, g) => (pid + "-" + (pr || "N") + "-" + g.replace(/\s+/g, "")).replace(/[^A-Za-z0-9_\-.~:@+]/g, "");
 const csMoney = v => v == null ? "—" : "$" + Number(v).toLocaleString("en-US",{minimumFractionDigits:2, maximumFractionDigits:2});
 const csPsaUrl = (name, set, num) => "https://www.pricecharting.com/search-products?type=prices&q=" + encodeURIComponent(name + " " + set + " " + (num || "").split("/")[0]);
+// Buy signal: plain-text "Buy / OK to buy / Don't buy" from the card's recent price move (and the user's own target prices on watched cards).
+function csSignal(price, d7, w){
+  const pct = v => Math.abs(v).toFixed(1) + "%";
+  let ch = d7, span = "this week";
+  if (w && w.history && w.history.length > 1) {
+    const h = w.history, last = h[h.length-1], lim = new Date(new Date(last[0]+"T12:00:00") - 7*864e5).toISOString().slice(0,10);
+    const base = h.filter(p => p[0] <= lim).pop() || h[0];
+    if (base[1] > 0 && base[0] !== last[0]) { ch = (last[1] - base[1]) / base[1] * 100; span = "since " + fmtDate(base[0]); }
+  }
+  if (w && price != null && w.below != null && price <= w.below) return ["buy", "Buy", `At or under your target price of ${csMoney(w.below)}.`];
+  if (w && price != null && w.above != null && price >= w.above) return ["no", "Don't buy", `Above your ${csMoney(w.above)} alert price. That's a selling price, not a buying one.`];
+  if (price == null || ch == null) return ["ok", "No signal", "Not enough price history yet. Check again after the next evening update."];
+  if (ch <= -10) return ["buy", "Buy", `Down ${pct(ch)} ${span}. Cheaper than it was, but it could keep falling.`];
+  if (ch >= 10) return ["no", "Don't buy", `Up ${pct(ch)} ${span}. Prices often settle after a jump, so waiting may save money.`];
+  return ["ok", "OK to buy", `Price is steady (${Math.abs(ch) < 0.05 ? "no change" : (ch > 0 ? "up " : "down ") + pct(ch)} ${span}). No rush either way.`];
+}
+const csSigHtml = ([k, label, text]) => `<div class="sig" style="grid-column:1/-1"><span class="pill ${k === "buy" ? "s-restocked" : k === "no" ? "s-soldout" : "s-upcoming"}">${label}</span><span>${esc(text)}</span></div>`;
 function csRules(w){
   const r = [];
   if (w.below != null) r.push("price drops below " + csMoney(w.below));
@@ -1391,6 +1408,7 @@ function renderCardWatch(){
     const hit = w.lastAlert ? `<div class="cs-hit">🔔 ${esc(w.lastAlert)}</div>` : "";
     return `<div class="cs-row"><div><div class="nm">${esc(w.name)} · ${esc(w.grade)}</div><div class="sub">${esc(w.set)}${w.number ? " · #" + esc(w.number) : ""} · ${esc(PRN[w.printing || ""] || w.printing || "")}</div></div>
       <div class="px">${csMoney(price)}<small style="color:var(--muted)">${asOf ? "as of " + fmtDate(asOf) : w.grade === "Raw" ? "" : "PSA price: next evening check"}</small></div>
+      ${csSigHtml(csSignal(price, raw ? raw[6] : null, w))}
       <div class="cs-alert">${esc(csRules(w))}</div>${hit}
       <div class="cs-btns"><a class="go alt" href="https://www.tcgplayer.com/product/${w.pid}" target="_blank" rel="noopener">TCGplayer ↗</a><a class="go alt" href="${esc(csPsaUrl(w.name, w.set, w.number))}" target="_blank" rel="noopener">PSA prices ↗</a><button class="go alt" type="button" data-unwatch="${esc(w._id)}">Remove</button></div></div>`; }).join("");
   el.innerHTML = `<h3>My card watch list</h3>${CS_MSG ? `<p class="cs-msg">${esc(CS_MSG)}</p>` : ""}${body}
@@ -1413,13 +1431,14 @@ function renderCardSearch(){
       : `<div class="cs-hit">The watch list works on the Claude page of this tracker.</div>`;
     return `<div class="cs-row"><div><div class="nm">${esc(r[2])}</div><div class="sub">${esc(set)}${r[3] ? " · #" + esc(r[3]) : ""} · ${esc(PRN[r[4]] || r[4])}</div></div>
       <div class="px">${csMoney(r[5])}<small>${r[6] == null ? `<span style="color:var(--muted)">—</span>` : `<span style="color:${r[6] > 0.05 ? "var(--in)" : r[6] < -0.05 ? "var(--sold)" : "var(--muted)"}">${r[6] >= 0 ? "▲" : "▼"} ${Math.abs(r[6]).toFixed(1)}%</span>`} 7d</small></div>
+      ${csSigHtml(csSignal(r[5], r[6], null))}
       <div class="cs-btns"><button class="go" type="button" data-watch="${esc(key)}">⭐ Watch</button><a class="go alt" href="https://www.tcgplayer.com/product/${r[1]}" target="_blank" rel="noopener">TCGplayer ↗</a><a class="go alt" href="${esc(csPsaUrl(r[2], set, r[3]))}" target="_blank" rel="noopener">PSA prices ↗</a></div>${form}</div>`; };
   const list = !words.length || CS_Q.trim().length < 2 ? `<p>Type a card name, like <b>Charizard</b>, <b>Umbreon 30th</b> or <b>Mega Lucario</b>. You can add the set name or card number to narrow it down.</p>`
     : hits.length ? `<p style="color:var(--muted);font-size:13px">${total > hits.length ? `Showing the 40 most valuable of ${total} matches. Add more words to narrow it down.` : `${total} match${total === 1 ? "" : "es"}, most valuable first.`}</p>` + hits.map(row).join("")
     : `<div class="empty">No cards match.</div>`;
   el.innerHTML = `<h3>Any card · price lookup</h3>
     <div class="as-tools"><input id="csQ" placeholder="Search any card…" value="${esc(CS_Q)}" aria-label="Search any card" autocomplete="off"></div>${list}
-    <p style="color:var(--muted);font-size:13px;margin-top:10px">${C.rows.length.toLocaleString("en-US")} cards. Raw (ungraded) TCGplayer market prices as of ${fmtDate(C.asOf)}; 7d = change since ${fmtDate(C.base)}. Perfect Order is left out. For graded prices, tap <b>PSA prices</b>. ${esc(C.source)} · <a href="${esc(C.srcUrl)}" target="_blank" rel="noopener">Data ↗</a></p>`;
+    <p style="color:var(--muted);font-size:13px;margin-top:10px">${C.rows.length.toLocaleString("en-US")} cards. Raw (ungraded) TCGplayer market prices as of ${fmtDate(C.asOf)}; 7d = change since ${fmtDate(C.base)}. Perfect Order is left out. For graded prices, tap <b>PSA prices</b>. <b>Buy</b> = price fell 10% or more in the last week, <b>Don't buy</b> = it rose 10% or more, <b>OK to buy</b> = steady. On watched cards, your own target prices come first. A guide, not financial advice. ${esc(C.source)} · <a href="${esc(C.srcUrl)}" target="_blank" rel="noopener">Data ↗</a></p>`;
   const q = $("#csQ");
   q.addEventListener("input", e => { const pos = e.target.selectionStart; clearTimeout(window.__csT); CS_Q = e.target.value;
     window.__csT = setTimeout(() => { renderCardSearch(); const n = $("#csQ"); n.focus(); n.setSelectionRange(pos, pos); }, 250); });
