@@ -266,6 +266,9 @@
   .cs-form label{display:flex;flex-direction:column;gap:4px;flex:1;min-width:120px;font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
   .cs-alert{grid-column:1/-1;font-size:15px;color:var(--ink);margin-top:6px}
   .cs-hit{grid-column:1/-1;margin-top:6px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--surface2);font-size:15px;color:var(--ink)}
+  .cs-flag{margin-top:10px;padding:10px 12px;border-left:2px solid var(--up);background:var(--surface2);color:var(--ink);font-size:15px}
+  .cs-flag p{margin:6px 0 0;color:var(--ink)}
+  .cs-flag p b{font-family:var(--mono);font-size:12px;font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
   .cs-msg{font-size:15px;color:var(--ink);margin:8px 0}
   @media (min-width:700px){ .an-grid{grid-template-columns:repeat(3,minmax(0,1fr))} .an-card{grid-template-columns:1fr} }
   @media (min-width:700px){ .pf-sum{grid-template-columns:repeat(4,minmax(0,1fr))} }
@@ -1387,13 +1390,28 @@ function csSignal(price, d7, w, setName){
   const rp = /classic collection/i.test(set) ? rpItems.find(i => /ultra-premium/i.test(i.set)) : rpItems.find(i => i.set === set);
   const supply = rp && (rp.status === "inprint" || rp.status === "wave" || rp.status === "confirmed");
   const rel = CS_NEW[set], ageDays = rel ? (Date.now() - new Date(rel + "T12:00:00")) / 864e5 : null, isNew = ageDays != null && ageDays < 60;
-  if (ch != null && ch >= 20) flags.push(`Big jump: up ${pct(ch)} ${span}. Sudden spikes often come from hype or a few sales and can drop back.`);
-  if (ch != null && ch <= -20) flags.push(`Falling fast: down ${pct(ch)} ${span}. It may not have hit bottom yet.`);
-  if (isNew) flags.push(`New set (released ${fmtDate(rel)}). Single-card prices usually fall in the first weeks as more packs get opened.`);
-  if (supply) flags.push(`${rp.status === "confirmed" ? "Reprint confirmed" : "More supply coming"} for ${rp.set} (${rp.label}). More copies can push this card's price down. See Reprint watch.`);
-  if (price != null && price >= 100) flags.push(`High-value card: buy only from sellers with strong ratings and returns, and compare photos to a real copy, since fakes exist. For a PSA slab, check the cert number at psacard.com/cert.`);
-  if (price != null && price < 2) flags.push(`Bulk-value card: shipping can cost more than the card. Buy it in a lot or in person.`);
-  if (w && w.grade && w.grade !== "Raw" && w.price == null) flags.push(`No graded (${w.grade}) price found yet. Check recent sold listings before paying.`);
+  const F = (title, why, todo) => flags.push({title, why, todo});
+  if (ch != null && ch >= 20) F(`Big price jump: up ${pct(ch)} ${span}`,
+    "A fast rise usually comes from hype: a YouTuber or social post, a tournament deck, or just a few high sales. When the hype cools or more sellers list their copies, the price often falls back toward where it was.",
+    `Don't chase it. Wait a week or two, or set an "alert below" price near ${csMoney(base)} (last week's price) on your watch list.`);
+  if (ch != null && ch <= -20) F(`Falling fast: down ${pct(ch)} ${span}`,
+    "A big drop means lots of copies are being sold, often because many new packs are being opened or a restock just landed. Prices that fall fast often keep falling for a while before they settle.",
+    "Wait until the price stays about the same for a week, then buy. Add it to your watch list with a move alert so the tracker tells you.");
+  if (isNew) F(`New set (released ${fmtDate(rel)})`,
+    "In the first weeks after a set comes out, people open lots of packs, so many copies of each card reach the market. Most single-card prices drop during this time, then level off a month or two later.",
+    "Unless you need it now, wait about 4–8 weeks after release. Chase cards that are very rare can hold value, but most cards get cheaper.");
+  if (supply) F(`${rp.status === "confirmed" ? "Reprint confirmed" : "More supply coming"} for ${rp.set}`,
+    `The set is still being printed or restocked (${rp.label}). Every restock means more packs opened and more copies of this card for sale, which usually keeps prices from rising and can push them down.`,
+    "There's no rush. Prices often rise only after a set stops being printed. Check the Reprint watch section (Prices → News & reprints) for the latest.");
+  if (price != null && price >= 100) F("High-value card: watch for fakes and bad listings",
+    "Expensive cards are the ones most often faked, and also the ones where scams happen: stock photos, 'mint' cards that arrive damaged, or fake PSA slabs.",
+    "Buy from sellers with lots of good ratings and buyer protection (TCGplayer, eBay with money-back guarantee). Ask for real photos of the front and back. For a PSA slab, type the cert number from the label into psacard.com/cert and make sure the card and grade match.");
+  if (price != null && price < 2) F("Bulk-value card",
+    "This card is worth less than $2. Shipping and fees for a single card usually cost more than the card itself.",
+    "Buy it in person (local card shop, trade night) or add it to a bigger order from the same seller.");
+  if (w && w.grade && w.grade !== "Raw" && w.price == null) F(`No ${w.grade} price found yet`,
+    "Graded prices come from recent sold listings. If there are few sales, the price is a guess and sellers can ask for much more than it's worth.",
+    "Look at the last few sold listings for this grade (tap PSA prices) before paying, and don't pay much more than the recent sales.");
   let k, label, text, when;
   if (w && price != null && w.below != null && price <= w.below) { k = "buy"; label = "Buy"; text = `At or under your target price of ${csMoney(w.below)}.`; when = "Now: it's in your price range."; }
   else if (w && price != null && w.above != null && price >= w.above) { k = "no"; label = "Don't buy"; text = `Above your ${csMoney(w.above)} alert price. That's a selling price, not a buying one.`; when = w.below != null ? `Wait until it's under your ${csMoney(w.below)} target.` : "Wait for it to drop back."; }
@@ -1406,7 +1424,7 @@ function csSignal(price, d7, w, setName){
   return {k, label, text, when, flags};
 }
 const csSigHtml = s => `<div class="sig" style="grid-column:1/-1"><span class="pill ${s.k === "buy" ? "s-restocked" : s.k === "no" ? "s-soldout" : "s-upcoming"}">${s.label}</span><span>${esc(s.text)} <b>When to buy:</b> ${esc(s.when)}</span></div>`
-  + (s.flags.length ? `<details class="more"><summary>⚠️ ${s.flags.length} red flag${s.flags.length === 1 ? "" : "s"}</summary>${s.flags.map(f => `<p>⚠️ ${esc(f)}</p>`).join("")}</details>` : `<p style="grid-column:1/-1;margin:6px 0 0;font-size:14px;color:var(--muted)">✓ No red flags found.</p>`);
+  + (s.flags.length ? `<details class="more"><summary>⚠️ ${s.flags.length} red flag${s.flags.length === 1 ? "" : "s"}: tap for why</summary>${s.flags.map(f => `<div class="cs-flag"><b>⚠️ ${esc(f.title)}</b><p><b>Why it matters:</b> ${esc(f.why)}</p><p><b>What to do:</b> ${esc(f.todo)}</p></div>`).join("")}</details>` : `<p style="grid-column:1/-1;margin:6px 0 0;font-size:14px;color:var(--muted)">✓ No red flags found.</p>`);
 function csRules(w){
   const r = [];
   if (w.below != null) r.push("price drops below " + csMoney(w.below));
