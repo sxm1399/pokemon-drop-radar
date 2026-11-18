@@ -1370,23 +1370,43 @@ const csSet = r => (DATA.cards.groups[r[0]] || ["", ""])[0];
 const csId = (pid, pr, g) => (pid + "-" + (pr || "N") + "-" + g.replace(/\s+/g, "")).replace(/[^A-Za-z0-9_\-.~:@+]/g, "");
 const csMoney = v => v == null ? "—" : "$" + Number(v).toLocaleString("en-US",{minimumFractionDigits:2, maximumFractionDigits:2});
 const csPsaUrl = (name, set, num) => "https://www.pricecharting.com/search-products?type=prices&q=" + encodeURIComponent(name + " " + set + " " + (num || "").split("/")[0]);
-// Buy signal: plain-text "Buy / OK to buy / Don't buy" from the card's recent price move (and the user's own target prices on watched cards).
-function csSignal(price, d7, w){
+// Buy check: card value, a Buy / Wait / Don't buy verdict, when to buy, and red flags. Built only from the tracker's own data
+// (TCGplayer price + 7-day change, the watch list's saved history and targets, and DATA.reprint for sets still in print).
+const CS_NEW = {"Delta Reign":"2026-11-06"}; // release dates of brand-new sets (prices often fall in the first weeks)
+function csSignal(price, d7, w, setName){
   const pct = v => Math.abs(v).toFixed(1) + "%";
-  let ch = d7, span = "this week";
+  let ch = d7, span = "this week", base = null;
   if (w && w.history && w.history.length > 1) {
     const h = w.history, last = h[h.length-1], lim = new Date(new Date(last[0]+"T12:00:00") - 7*864e5).toISOString().slice(0,10);
-    const base = h.filter(p => p[0] <= lim).pop() || h[0];
-    if (base[1] > 0 && base[0] !== last[0]) { ch = (last[1] - base[1]) / base[1] * 100; span = "since " + fmtDate(base[0]); }
+    const b = h.filter(p => p[0] <= lim).pop() || h[0];
+    if (b[1] > 0 && b[0] !== last[0]) { ch = (last[1] - b[1]) / b[1] * 100; span = "since " + fmtDate(b[0]); base = b[1]; }
   }
-  if (w && price != null && w.below != null && price <= w.below) return ["buy", "Buy", `At or under your target price of ${csMoney(w.below)}.`];
-  if (w && price != null && w.above != null && price >= w.above) return ["no", "Don't buy", `Above your ${csMoney(w.above)} alert price. That's a selling price, not a buying one.`];
-  if (price == null || ch == null) return ["ok", "No signal", "Not enough price history yet. Check again after the next evening update."];
-  if (ch <= -10) return ["buy", "Buy", `Down ${pct(ch)} ${span}. Cheaper than it was, but it could keep falling.`];
-  if (ch >= 10) return ["no", "Don't buy", `Up ${pct(ch)} ${span}. Prices often settle after a jump, so waiting may save money.`];
-  return ["ok", "OK to buy", `Price is steady (${Math.abs(ch) < 0.05 ? "no change" : (ch > 0 ? "up " : "down ") + pct(ch)} ${span}). No rush either way.`];
+  if (base == null && price != null && ch != null && ch > -100) base = price / (1 + ch / 100);
+  const set = setName || (w && w.set) || "", flags = [];
+  const rpItems = DATA.reprint && DATA.reprint.items || [];
+  const rp = /classic collection/i.test(set) ? rpItems.find(i => /ultra-premium/i.test(i.set)) : rpItems.find(i => i.set === set);
+  const supply = rp && (rp.status === "inprint" || rp.status === "wave" || rp.status === "confirmed");
+  const rel = CS_NEW[set], ageDays = rel ? (Date.now() - new Date(rel + "T12:00:00")) / 864e5 : null, isNew = ageDays != null && ageDays < 60;
+  if (ch != null && ch >= 20) flags.push(`Big jump: up ${pct(ch)} ${span}. Sudden spikes often come from hype or a few sales and can drop back.`);
+  if (ch != null && ch <= -20) flags.push(`Falling fast: down ${pct(ch)} ${span}. It may not have hit bottom yet.`);
+  if (isNew) flags.push(`New set (released ${fmtDate(rel)}). Single-card prices usually fall in the first weeks as more packs get opened.`);
+  if (supply) flags.push(`${rp.status === "confirmed" ? "Reprint confirmed" : "More supply coming"} for ${rp.set} (${rp.label}). More copies can push this card's price down. See Reprint watch.`);
+  if (price != null && price >= 100) flags.push(`High-value card: buy only from sellers with strong ratings and returns, and compare photos to a real copy, since fakes exist. For a PSA slab, check the cert number at psacard.com/cert.`);
+  if (price != null && price < 2) flags.push(`Bulk-value card: shipping can cost more than the card. Buy it in a lot or in person.`);
+  if (w && w.grade && w.grade !== "Raw" && w.price == null) flags.push(`No graded (${w.grade}) price found yet. Check recent sold listings before paying.`);
+  let k, label, text, when;
+  if (w && price != null && w.below != null && price <= w.below) { k = "buy"; label = "Buy"; text = `At or under your target price of ${csMoney(w.below)}.`; when = "Now: it's in your price range."; }
+  else if (w && price != null && w.above != null && price >= w.above) { k = "no"; label = "Don't buy"; text = `Above your ${csMoney(w.above)} alert price. That's a selling price, not a buying one.`; when = w.below != null ? `Wait until it's under your ${csMoney(w.below)} target.` : "Wait for it to drop back."; }
+  else if (price == null || ch == null) { k = "ok"; label = "No signal"; text = "Not enough price history yet."; when = "Check again after the next evening update (6–9 PM PT)."; }
+  else if (ch >= 10) { k = "no"; label = "Don't buy"; text = `Up ${pct(ch)} ${span}. Prices often settle after a jump.`; when = `Wait. It was about ${csMoney(base)} a week ago; try to pay closer to that.`; }
+  else if (ch <= -10 && isNew) { k = "ok"; label = "Wait"; text = `Down ${pct(ch)} ${span}, and the set is brand new, so it may keep dropping.`; when = "Wait until the price stops falling for a week or so."; }
+  else if (ch <= -10) { k = "buy"; label = "Buy"; text = `Down ${pct(ch)} ${span}, so it's cheaper than it was.`; when = ch <= -20 ? "Soon, but it's still falling: waiting a few days for it to level off is safer." : `Now is reasonable, around ${csMoney(price)}.`; }
+  else if (isNew || supply) { k = "ok"; label = "Wait"; text = `Price is steady (${Math.abs(ch) < 0.05 ? "no change" : (ch > 0 ? "up " : "down ") + pct(ch)} ${span}), but more copies are still coming.`; when = "No rush: with the set still being opened and restocked, waiting is usually safe."; }
+  else { k = "ok"; label = "OK to buy"; text = `Price is steady (${Math.abs(ch) < 0.05 ? "no change" : (ch > 0 ? "up " : "down ") + pct(ch)} ${span}).`; when = "Any time you want it; no sign it will move soon."; }
+  return {k, label, text, when, flags};
 }
-const csSigHtml = ([k, label, text]) => `<div class="sig" style="grid-column:1/-1"><span class="pill ${k === "buy" ? "s-restocked" : k === "no" ? "s-soldout" : "s-upcoming"}">${label}</span><span>${esc(text)}</span></div>`;
+const csSigHtml = s => `<div class="sig" style="grid-column:1/-1"><span class="pill ${s.k === "buy" ? "s-restocked" : s.k === "no" ? "s-soldout" : "s-upcoming"}">${s.label}</span><span>${esc(s.text)} <b>When to buy:</b> ${esc(s.when)}</span></div>`
+  + (s.flags.length ? `<details class="more"><summary>⚠️ ${s.flags.length} red flag${s.flags.length === 1 ? "" : "s"}</summary>${s.flags.map(f => `<p>⚠️ ${esc(f)}</p>`).join("")}</details>` : `<p style="grid-column:1/-1;margin:6px 0 0;font-size:14px;color:var(--muted)">✓ No red flags found.</p>`);
 function csRules(w){
   const r = [];
   if (w.below != null) r.push("price drops below " + csMoney(w.below));
@@ -1408,7 +1428,7 @@ function renderCardWatch(){
     const hit = w.lastAlert ? `<div class="cs-hit">🔔 ${esc(w.lastAlert)}</div>` : "";
     return `<div class="cs-row"><div><div class="nm">${esc(w.name)} · ${esc(w.grade)}</div><div class="sub">${esc(w.set)}${w.number ? " · #" + esc(w.number) : ""} · ${esc(PRN[w.printing || ""] || w.printing || "")}</div></div>
       <div class="px">${csMoney(price)}<small style="color:var(--muted)">${asOf ? "as of " + fmtDate(asOf) : w.grade === "Raw" ? "" : "PSA price: next evening check"}</small></div>
-      ${csSigHtml(csSignal(price, raw ? raw[6] : null, w))}
+      ${csSigHtml(csSignal(price, raw ? raw[6] : null, w, w.set))}
       <div class="cs-alert">${esc(csRules(w))}</div>${hit}
       <div class="cs-btns"><a class="go alt" href="https://www.tcgplayer.com/product/${w.pid}" target="_blank" rel="noopener">TCGplayer ↗</a><a class="go alt" href="${esc(csPsaUrl(w.name, w.set, w.number))}" target="_blank" rel="noopener">PSA prices ↗</a><button class="go alt" type="button" data-unwatch="${esc(w._id)}">Remove</button></div></div>`; }).join("");
   el.innerHTML = `<h3>My card watch list</h3>${CS_MSG ? `<p class="cs-msg">${esc(CS_MSG)}</p>` : ""}${body}
@@ -1431,14 +1451,14 @@ function renderCardSearch(){
       : `<div class="cs-hit">The watch list works on the Claude page of this tracker.</div>`;
     return `<div class="cs-row"><div><div class="nm">${esc(r[2])}</div><div class="sub">${esc(set)}${r[3] ? " · #" + esc(r[3]) : ""} · ${esc(PRN[r[4]] || r[4])}</div></div>
       <div class="px">${csMoney(r[5])}<small>${r[6] == null ? `<span style="color:var(--muted)">—</span>` : `<span style="color:${r[6] > 0.05 ? "var(--in)" : r[6] < -0.05 ? "var(--sold)" : "var(--muted)"}">${r[6] >= 0 ? "▲" : "▼"} ${Math.abs(r[6]).toFixed(1)}%</span>`} 7d</small></div>
-      ${csSigHtml(csSignal(r[5], r[6], null))}
+      ${csSigHtml(csSignal(r[5], r[6], null, set))}
       <div class="cs-btns"><button class="go" type="button" data-watch="${esc(key)}">⭐ Watch</button><a class="go alt" href="https://www.tcgplayer.com/product/${r[1]}" target="_blank" rel="noopener">TCGplayer ↗</a><a class="go alt" href="${esc(csPsaUrl(r[2], set, r[3]))}" target="_blank" rel="noopener">PSA prices ↗</a></div>${form}</div>`; };
   const list = !words.length || CS_Q.trim().length < 2 ? `<p>Type a card name, like <b>Charizard</b>, <b>Umbreon 30th</b> or <b>Mega Lucario</b>. You can add the set name or card number to narrow it down.</p>`
     : hits.length ? `<p style="color:var(--muted);font-size:13px">${total > hits.length ? `Showing the 40 most valuable of ${total} matches. Add more words to narrow it down.` : `${total} match${total === 1 ? "" : "es"}, most valuable first.`}</p>` + hits.map(row).join("")
     : `<div class="empty">No cards match.</div>`;
   el.innerHTML = `<h3>Any card · price lookup</h3>
     <div class="as-tools"><input id="csQ" placeholder="Search any card…" value="${esc(CS_Q)}" aria-label="Search any card" autocomplete="off"></div>${list}
-    <p style="color:var(--muted);font-size:13px;margin-top:10px">${C.rows.length.toLocaleString("en-US")} cards. Raw (ungraded) TCGplayer market prices as of ${fmtDate(C.asOf)}; 7d = change since ${fmtDate(C.base)}. Perfect Order is left out. For graded prices, tap <b>PSA prices</b>. <b>Buy</b> = price fell 10% or more in the last week, <b>Don't buy</b> = it rose 10% or more, <b>OK to buy</b> = steady. On watched cards, your own target prices come first. A guide, not financial advice. ${esc(C.source)} · <a href="${esc(C.srcUrl)}" target="_blank" rel="noopener">Data ↗</a></p>`;
+    <p style="color:var(--muted);font-size:13px;margin-top:10px">${C.rows.length.toLocaleString("en-US")} cards. Raw (ungraded) TCGplayer market prices as of ${fmtDate(C.asOf)}; 7d = change since ${fmtDate(C.base)}. Perfect Order is left out. For graded prices, tap <b>PSA prices</b>. <b>Buy</b> = price fell 10% or more in the last week. <b>Don't buy</b> = it rose 10% or more. <b>Wait</b> = steady, but the set is new or still being restocked. <b>OK to buy</b> = steady. On watched cards, your own target prices come first. Tap <b>red flags</b> for warnings. A guide, not financial advice. ${esc(C.source)} · <a href="${esc(C.srcUrl)}" target="_blank" rel="noopener">Data ↗</a></p>`;
   const q = $("#csQ");
   q.addEventListener("input", e => { const pos = e.target.selectionStart; clearTimeout(window.__csT); CS_Q = e.target.value;
     window.__csT = setTimeout(() => { renderCardSearch(); const n = $("#csQ"); n.focus(); n.setSelectionRange(pos, pos); }, 250); });
