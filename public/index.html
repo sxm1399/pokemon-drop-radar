@@ -1084,7 +1084,7 @@ function renderCw(){
         <div>${markers(e.title, e.items.map(i => i[0]).join(" "))}<br><span class="ret">${esc(e.retailer)} · ${esc(e.type)}</span><div class="ev-title">${esc(e.title)}</div><div class="ev-when">${esc(e.when)}</div></div>
         <span class="pill s-${e.status}">${EV_LABEL[e.status]}</span>
       </div>
-      ${e.items.length ? `<ul>${e.items.map(([n,p]) => `<li><span>${esc(n)}</span><span>$${p.toFixed(2)}</span></li>`).join("")}</ul>` : ""}
+      ${e.items.length ? `<ul>${e.items.map(([n,p]) => `<li><span>${esc(n)}</span><span>${p == null ? "price TBA" : "$" + p.toFixed(2)}</span></li>`).join("")}</ul>` : ""}
       ${clip(e.note, "note")}
       ${goBtn(e.retailer, e.title, e.url)}
     </div>`).join("") || `<div class="empty">Nothing here right now.</div>`;
